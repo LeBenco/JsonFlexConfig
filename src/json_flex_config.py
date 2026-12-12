@@ -1,3 +1,6 @@
+import copy
+import json
+import re
 
 """
 MIT License
@@ -80,7 +83,7 @@ class JsonFlexConfig:
        that parameter's content. The data will be validated according to the
        rules defined in the metadata. If any rule fails validation, an
        exception will be raised.
-    3. Access Configuration Data<br>
+    4. Access Configuration Data<br>
        Once the data is validated, access its content using the parameter names.
 
     # Common rules
@@ -88,7 +91,7 @@ class JsonFlexConfig:
     A `JsonFlexConfig` object requires metadata that describes the expected
     format of the configuration file. This is a dictionary, associating a
     parameter's name to a format description. A format description is again a
-    dictionary of all the rules applying to the parameter. Six different type
+    dictionary of all the rules applying to the parameter. Seven different type
     of rules can be defined, in the form of pairs of keys (a string containing
     the name of the rule type) / values (the rule itself):
      * `"type"` (`type`):
@@ -113,6 +116,12 @@ class JsonFlexConfig:
      * `"label"` (`str`):
        String describing the parameter, at the developer's disposal for display
        purposes.
+     * `"check"` (function, optional):
+       A rule of its own, for a value the other rules cannot describe. It is
+       called before the other rules, with the name of the parameter, its
+       value and the path of what holds the parameter. It raises a
+       `ConfigException` to refuse the value, returns `True` when it has
+       checked the value itself, and `False` to leave it to the other rules.
 
 
     # Type-specific rules
@@ -146,11 +155,11 @@ class JsonFlexConfig:
      * `"regex"` (`str`, optional):<br>
         regular expression that the string must match (in the `re` format)
      * `"size"` (`int`, optional):<br>
-       number of objects in the list.
+       number of characters in the string.
      * `"minsize"` (`int`, optional):<br>
-       minimum number of objects in the list.
+       minimum number of characters in the string.
      * `"maxsize"` (`int`, optional):<br>
-       maximum number of objects in the list.
+       maximum number of characters in the string.
 
     When dealing with numeric parameters (`int` or `float`), two additional
     rules can be applied:
@@ -160,7 +169,7 @@ class JsonFlexConfig:
        Maximum value of the parameter.
 
     Note that defining a `float` parameter and providing an `int` bound is
-    perfectly valid, since Python allows value comparision between those types.
+    perfectly valid, since Python allows value comparison between those types.
 
     Important note: There is almost no verification done on the metadata,
     it's up to the user to ensure that it is correct. An error in metadata may
@@ -199,7 +208,8 @@ class JsonFlexConfig:
                                    exist in the configuration data and for
                                    which there is no default value.
      * `RegexMismatchException`: Raised when a string doesn't match a RegEx.
-     
+     * `BadJsonException`: Raised when a configuration file is not JSON.
+
     All exceptions include the complete path of the parameter that triggered
     the error, along with specific information such as expected values or size.
 
@@ -233,7 +243,7 @@ class JsonFlexConfig:
                         "type": str,
                         "mandatory": True,
                         "values": ("smart", "static") # `tuple` can be used
-                                                      # instead of `list`
+                                                    # instead of `list`
                     }
                 }
             },
@@ -241,7 +251,7 @@ class JsonFlexConfig:
         },
         'ui_language': {
             "type": str,
-            "label": "Drive-In language",
+            "label": "Interface language",
             "default": "en",
             "values":["en", "fr"],
             "ui": "Select" #ignored by the parser
@@ -275,22 +285,21 @@ class JsonFlexConfig:
     print(manager.GetParamValue("database_path"))
     manager.SetParamValue("ui_language", "fr")
     ```
-    This code loads JSON files that can declare three parameters:
-     * `"database_path"`: a String, that is mandatory.
-     * `"lists"`: a list, which is also mandatory. In this list, every
-       sub-parameter is a dictionary that contains the following
-       key/value pairs:
-         * `"name"`": a mandatory string
-         * `"query"`": a mandatory string
-         * `"type"`: a mandatory string, for which only two values are valid:
+    This code loads JSON files that can declare four parameters:
+     * `"database_path"`: a string, that is mandatory.
+     * `"lists"`: an optional list. In this list, every item is a dictionary
+       that contains the following key/value pairs:
+         * `"name"`: a mandatory string
+         * `"query"`: a mandatory string
+         * `"mode"`: a mandatory string, for which only two values are valid:
            `"smart"` and `"static"`.
-     * `"ui-language"`: an optional string, for which only two values are
+     * `"ui_language"`: an optional string, for which only two values are
        valid: `"en"` and `"fr"`. If the parameter is not in the configuration
-       file, requesting for `"ui-language"` returns `"en"`.
-     * `"colors"`: an optional dictionary that contains the following key/value
-    pairs:
-         * `"regular"`": a mandatory list of three `int`
-         * `"transparent"`": an optional list of four `int`
+       file, requesting for `"ui_language"` returns `"en"`.
+     * `"colors"`: an optional dictionary that contains one key, `"back"`,
+       itself a dictionary that contains the following key/value pairs:
+         * `"regular"`: a mandatory list of three `int`
+         * `"transparent"`: an optional list of four `int`
 
     Applying this code to the following JSON file:
     ```json
@@ -355,46 +364,71 @@ class JsonFlexConfig:
     }
     ```
 
-    Because the third sub-parameter of `lists` misses the parameter `mode` which is
+    Because the third item of `lists` misses the parameter `mode` which is
     mandatory according to the metadata. Loading this JSON file thus raises a
     `MissingMandatoryException` with message: `Parameter error: missing
-    mandatory "mode" in "{'name': 'MCU', 'query': '1542'}"`.
+    mandatory "mode" in "lists[2]"`.
     """
     def __init__(self, config_metadata):
         self.configMetadata = config_metadata
-    
+        ## Path of the file the configuration was loaded from, if any
+        self.configPath = None
+        ## Configuration to come back to when the changes are discarded,
+        #  `None` when nothing was changed since it was loaded or saved
+        self.previousConfig = None
+
     def GetMetadata(self):
         return self.configMetadata
     
     def LoadFile(self, config_path):
-        with open(config_path, 'r', encoding="UTF-8") as f:
-            self.LoadJson(f.read())    
+        # Read as UTF-8, with the byte order mark some editors write at the
+        # head of a file taken away if there is one: JSON refuses it, and a
+        # file saved by Notepad or written by PowerShell could not be read
+        with open(config_path, 'r', encoding="utf-8-sig") as f:
+            # A file that is not JSON is an error of the configuration, told
+            # with its file: the error of the JSON reader names none
+            try:
+                self.LoadJson(f.read())
+            except json.JSONDecodeError as error:
+                raise BadJsonException(config_path, error) from error
             self.configPath = config_path
     
     def LoadJson(self, json_code):
         self.SetConfig(json.loads(json_code))
-        self.previousConfig = None
-    
+
     def SaveConfigToFile(self, config_path=None):
         if config_path is None:
             config_path = self.configPath
-            
+        if config_path is None:
+            raise ValueError("No file to save the configuration to: none was "
+                             "given, and it was not loaded from a file")
+
+        # The text is made before the file is opened, which empties it: a
+        # failure to make it leaves the file as it was
+        text = json.dumps(self.config, indent=4)
         with open(config_path, "w", encoding='utf8') as f:
-            f.write(json.dumps(self.config, indent=4))
-            
+            f.write(text)
+
             self.previousConfig = None
 
-    def DiscradChanges(self):
+    def DiscardChanges(self):
         if self.previousConfig is not None:
             self.config = self.previousConfig
             self.previousConfig = None
 
     def SetConfig(self, config):
+        # A copy is checked and kept: the dictionary given stays the
+        # caller's, who may change it afterwards, and the checks change what
+        # they read (a whole number becomes the decimal it stands for)
+        config = copy.deepcopy(config)
         self._CheckValidConfig(config, self.configMetadata)
         self.config = config
+        self.previousConfig = None
 
     def GetConfig(self):
-        return self.config
+        # A copy, as for `GetParamValue`: changed in place, the configuration
+        # would escape the checks, and its changes could not be discarded
+        return copy.deepcopy(self.config)
 
     def _CheckValidConfig(self, config, metadata, param_path=""):
         """
@@ -458,7 +492,17 @@ class JsonFlexConfig:
             if value is not None:
                 param_metadata = metadata[param]
 
-                ######## GENERAL CHECK FOR TYPE 
+                ######## RULE OF ITS OWN, WHICH MAY STAND FOR THE OTHERS
+                check = param_metadata.get("check")
+                if check is not None and check(param, value, param_path):
+                    continue
+
+                ######## GENERAL CHECK FOR TYPE
+                # A whole number written for a decimal one (« 1 » for
+                # « 1.0 », in a file written by hand) is the decimal it
+                # stands for. A boolean is not taken for a number
+                if param_metadata["type"] is float and type(value) is int:
+                    value = config[param] = float(value)
                 if type(value) != param_metadata["type"]:
                     raise BadValueTypeException(param, value,
                                                 param_metadata["type"],
@@ -481,7 +525,7 @@ class JsonFlexConfig:
                             if size < min_size:
                                 raise BadSequenceSizeException(
                                     param, size, min_size,
-                                    "bellow min size of", param_path)
+                                    "below min size of", param_path)
                         if "maxsize" in param_metadata:
                             size = len(value)
                             max_size = param_metadata["maxsize"]
@@ -494,7 +538,7 @@ class JsonFlexConfig:
                 if isinstance(value, str):
                     regex = param_metadata.get("regex")
                     if regex and not re.match(regex, value):
-                        raise RegexMismatchException(value, regex, param_path)
+                        raise RegexMismatchException(param, regex, param_path)
                             
                 ######## LIST RULES CHECK
                 elif isinstance(value, list):
@@ -503,19 +547,29 @@ class JsonFlexConfig:
                     #  each value
                     expected_type = param_metadata.get("content")
                     if isinstance(expected_type, type):
-                        for v in value:
+                        for index, v in enumerate(value):
+                            # A whole number is the decimal it stands for,
+                            # in a list as in a parameter
+                            if expected_type is float and type(v) is int:
+                                v = value[index] = float(v)
                             if type(v) != expected_type:
                                 raise BadValueTypeException(
                                     param, v, expected_type,
                                     param_path)
                     # In case of complex type, check content recursively for
-                    # each sub-parameter
-                    else:
-                        for v in value:
-                            full_param = (f"{param_path}.{v}"
-                                          if param_path else v)
-                            self._CheckValidConfig(v, expected_type["content"],
-                                                   full_param)
+                    # each sub-parameter, named by the list and its place in
+                    # it. Without a rule, any item goes
+                    elif expected_type is not None:
+                        full_param = (f"{param_path}.{param}"
+                                      if param_path else param)
+                        for index, v in enumerate(value):
+                            if not isinstance(v, dict):
+                                raise BadValueTypeException(
+                                    param, v, dict, param_path)
+                            if "content" in expected_type:
+                                self._CheckValidConfig(
+                                    v, expected_type["content"],
+                                    f"{full_param}[{index}]")
 
                 ######## DICT RULES CHECK
                 elif isinstance(value, dict):
@@ -555,9 +609,9 @@ class JsonFlexConfig:
         Raises a `BadNameException` if a key in `config` is not recognized.
         
         Parameters:
-         * `config`: the configutation to check.
+         * `config`: the configuration to check.
          * `metadata`: the rules in which to search for all the param names.
-         * `context`: the context to append to the paramater's name in the
+         * `context`: the context to append to the parameter's name in the
            exception's error message. Ignored if `None`.
         
         Raises:
@@ -573,9 +627,9 @@ class JsonFlexConfig:
         provided or defined as `None` which is considered as not defined.
         
         Parameters:
-         * `config`: the configutation to check.
+         * `config`: the configuration to check.
          * `metadata`: the rules in which to search for all the param names.
-         * `context`: the context to append to the paramater's name in the
+         * `context`: the context to append to the parameter's name in the
            exception's error message. Ignored if `None`.
         
         Raises:
@@ -604,15 +658,18 @@ class JsonFlexConfig:
         param_value = self.config.get(param,
                                       self.configMetadata[param].get("default"))
 
+        # What is given is a copy, down to the dicts a list holds: a value
+        # changed in place would escape the checks of `SetParamValue`, and
+        # `DiscardChanges` could not take it back
         if isinstance(param_value, list):
-            return tuple(param_value)
+            return tuple(copy.deepcopy(param_value))
         else:
-                return param_value
+            return copy.deepcopy(param_value)
 
     def GetParamLabel(self, param):
         """
-        Returns the parameter's label definied i, or `None` if it' is not in
-        the metadata.
+        Returns the parameter's label defined in the metadata, or `None` if
+        it has none.
         
         Raises:
          * `InexistentParamException` if the provided parameter's name can't be
@@ -620,12 +677,12 @@ class JsonFlexConfig:
         """
         try:
             return self.configMetadata[param].get("label")
-        except KeyError as e:
+        except KeyError:
             raise InexistentParamException(self.configPath, param)
 
     def SetParamValue(self, param, value):
         """
-        Set value to the parameter. I an exception is raised, the current
+        Set value to the parameter. If an exception is raised, the current
         configuration data is left unchanged.
         
         Raises:
@@ -646,13 +703,14 @@ class JsonFlexConfig:
         """
         if param not in self.configMetadata:
             raise InexistentParamException(self.configPath, param)
-            return
         
         if self.previousConfig is None:
             self.previousConfig = self.config
 
+        # A copy is kept, for the same reason: the value given stays the
+        # caller's, who may change it afterwards
         new_config = self.config.copy()
-        new_config[param] = value
+        new_config[param] = copy.deepcopy(value)
 
         self._CheckValidConfig(new_config, self.configMetadata)
         
@@ -667,7 +725,7 @@ class ConfigException(Exception):
     pass
 
 class BadNameException(ConfigException):
-    """Raised when a param value type is wrong"""
+    """Raised when a param name is not defined in the metadata"""
     def __init__(self, param, context=""):
         message = f'Parameter error: unknown name "{param}"'
         if context:
@@ -685,16 +743,16 @@ class BadValueTypeException(ConfigException):
         elif isinstance(expected_type, dict):
             expected_type_name = "one of the following types: " + ", ".join(str(k) for k in expected_type.keys())
         else:
-            expected_type_name = str(expected_type)  # Convertir en chaîne si ce n'est pas un type
+            expected_type_name = str(expected_type)
 
         self.message = (
-            f'Type error on "{source}": wrong value ("{value}", expecting {expected_type_name})'
+            f'Type error on {source}: wrong value ("{value}", expecting {expected_type_name})'
         )
         super().__init__(self.message)
 
 
 class MissingMandatoryException(ConfigException):
-    """Raised when a param value type is wrong"""
+    """Raised when a mandatory param is missing"""
     def __init__(self, param, context=None):
         message = f'Parameter error: missing mandatory "{param}"'
         if context:
@@ -706,26 +764,26 @@ class ValueOutOfRangeException(ConfigException):
     def __init__(self, param, value, bound, context=""):
         source = f'"{param}"'
         if context:
-            source += f' in "{contect}"'
+            source += f' in "{context}"'
         if value < bound:
-            message = f'Value error on "{source}": wrong value ("{value}'\
+            message = f'Value error on {source}: wrong value ("{value}"'\
                        +f', expecting greater or equal to {bound})'
         else:
-            message = f'Value error on "{source}": wrong value ("{value}'\
+            message = f'Value error on {source}: wrong value ("{value}"'\
                        +f', expecting lower or equal to {bound})'
         super().__init__(message)
 
 class UnauthorizedValueException(ConfigException):
-    """Raised when a param digital value is not in the set of authorized values
+    """Raised when a param value is not in the set of authorized values
        or is in the set of forbidden values"""
     def __init__(self, param, value, authorized_values, context=""):
         source = f'"{param}"'
         if context:
-            source += f' in {context}"'
+            source += f' in "{context}"'
         
         if authorized_values:
             message = f'Value error on {source}: wrong value ("{value}"'\
-                     +f', expecting of one {authorized_values})'
+                     +f', expecting one of {authorized_values})'
         else:
             message = f'Value error on {source}: "{value}" in list'\
                       +' of forbidden values'\
@@ -752,108 +810,17 @@ class RegexMismatchException(ConfigException):
                  +f' does not match {regex}'
         super().__init__(message)
 
+class BadJsonException(ConfigException):
+    """Raised when a configuration file is not JSON"""
+    def __init__(self, file_path, error):
+        message = f"{file_path}, line {error.lineno}: {error.msg}"
+        super().__init__(message)
+
 class InexistentParamException(ConfigException):
-    """Raised when a compound param size is wrong"""
+    """Raised when reading or writing a param that is not in the metadata"""
     def __init__(self, file_path, param):
-        message = "Param error in "+file_path+": \""+str(param)\
+        source = " in "+file_path if file_path else ""
+        message = "Param error"+source+": \""+str(param)\
                  +"\" is not a valid option"
         super().__init__(message)
 
-
-if __name__ == "__main__":
-    configMetadata = {
-        "database_server": {
-            "type": str,
-            "mandatory": True,
-            "regex": r'^(\d{1,3}\.){3}\d{1,3}$'
-        },
-        "database_path" : {
-            "type": str,
-            "mandatory": True,
-            "label": "Path to the database",
-            "ui": "DirPicker" #ignored by the parser
-        },
-        "lists": {
-            "type": list,
-            "content": {
-                "type": dict,
-                "content": {
-                    "name": {
-                        "type": str,
-                        "mandatory": True
-                    },
-                    "query": {
-                        "type": str,
-                        "mandatory": True
-                    },
-                    "mode": {
-                        "type": str,
-                        "mandatory": True,
-                        "values": ("smart", "static") # `tuple` can be used instead of `list`
-                    }
-                }
-            },
-            "label": None
-        },
-        'ui_language': {
-            "type": str,
-            "label": "Drive-In language",
-            "default": "en",
-            "values":["en", "fr"],
-            "ui": "Select" #ignored by the parser
-        },
-        "colors" :{
-            "type": dict,
-            "content": {
-                "back": {
-                    "type": dict,
-                    "content": {
-                        "regular": {
-                            "type": list,
-                            "size": 3,
-                            "content": int,
-                            "mandatory": True
-                        },
-                        "transparent": {
-                            "type": list,
-                            "size": 4,
-                            "content": int
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    json_code = """
-{
-    "database_server": "192.168.0.1",
-    "database_path": "./db",
-    "lists": [
-        {
-            "name": "All", 
-            "query": "select *",
-            "mode": "smart"
-        },
-        {
-            "name": "SF, Fantasy",
-            "query": "select * where genre='125'",
-            "mode": "smart"
-        },
-        {
-            "name": "MCU",
-            "query": "1542",
-            "mode": "smart"
-        }
-    ],
-    "colors" :{
-        "back": {
-            "regular": [1, 2, 3]
-        }
-    }
-}"""
-    manager = JsonFlexConfig(configMetadata)
-    manager.LoadJson(json_code)
-
-    print(manager.GetParamValue("database_path"))
-    manager.SetParamValue("ui_language", "fr")
