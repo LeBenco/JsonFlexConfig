@@ -37,6 +37,8 @@ else:
 Here is an example that creates metadata, loads a configuration file using
 the defined structure, and manipulates parameter values:
 ```python
+from json_flex_config import JsonFlexConfig
+
 metadata = {
     "database_path" : {
         "type": str,
@@ -98,7 +100,7 @@ metadata = {
 }
 
 manager = JsonFlexConfig(metadata)
-manager.load_json(json_code)
+manager.load_file("config.json")
 
 print(manager.get_value("database_path"))
 manager.set_value("ui_language", "fr")
@@ -119,7 +121,7 @@ This code loads JSON files that can declare four parameters:
      * `"regular"`: a mandatory list of three `int`
      * `"transparent"`: an optional list of four `int`
 
-Applying this code to the following JSON file:
+Applying this code to a file `config.json` that holds:
 ```json
 {
     "database_path": "./db",
@@ -153,8 +155,8 @@ displays:
 ./db
 ```
 
-and add a new parameter `ui_language` set to `"fr"`. But with this JSON
-file, it doesn't work:
+and sets the parameter `ui_language` to `"fr"`: the file is changed when
+`save` is called. But with this JSON file, it doesn't work:
 ```json
 {
     "database_path": "./db",
