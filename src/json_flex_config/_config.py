@@ -56,7 +56,7 @@ class JsonFlexConfig:
     3. Load and Validate Data<br>
        Open a JSON configuration file with the `JsonFlexConfig` object
        (`load_file`). Alternatively, data can be loaded from a JSON text
-       (`load_json`), or directly from a Python dictionary (`set_config`),
+       (`load_text`), or directly from a Python dictionary (`set_config`),
        providing it has the same structure as the data a JSON parser would
        create. The JSON file must contain a dictionary where each key is a
        string representing a parameter name, and the corresponding value is
@@ -90,9 +90,10 @@ class JsonFlexConfig:
     | `"min"`, `"max"` | `int`, `float` | number | Smallest and largest value. A bound may be an `int` for a `float` parameter, and may be infinite. |
 
     The `"check"` function is called before the other rules, with the name of
-    the parameter, its value and the path of what holds the parameter. It raises
-    a `ConfigError` to refuse the value, returns `True` when it has checked the
-    value itself, and `False` to leave it to the other rules.
+    the parameter, its value and what holds the parameter (its context, such
+    as `"lists[2]"`, empty at the first level). It raises a `ConfigError` to
+    refuse the value, returns `True` when it has checked the value itself, and
+    `False` to leave it to the other rules.
 
     `null` (`None` in Python) is a value of no type: a configuration that
     sets a parameter to it is refused, at any depth. A parameter that has no
@@ -136,7 +137,7 @@ class JsonFlexConfig:
 
     # Reading, changing and saving
 
-    Once a configuration is loaded (`load_file`, `load_json` or `set_config`):
+    Once a configuration is loaded (`load_file`, `load_text` or `set_config`):
      * `get_value` returns the value of a parameter, its default value if the
        configuration does not set it, or `None`. What is returned is a copy,
        and a list is returned as a tuple: a value is changed by `set_value`
@@ -194,7 +195,7 @@ class JsonFlexConfig:
     about no parameter, such as a file that is not JSON), and `context`, what
     holds this parameter (`"lists[2]"`), empty at the first level. A `"check"`
     rule refuses a value by raising one of them, built with the name of the
-    parameter, what is wrong with it, and the path the rule was given.
+    parameter, what is wrong with it, and the context the rule was given.
 
     Three other exceptions tell an error of the program, not of a
     configuration, and are no `ConfigError`:
@@ -253,7 +254,7 @@ class JsonFlexConfig:
         self._load(text, path)
         self._path = path
 
-    def load_json(self, text: str) -> None:
+    def load_text(self, text: str) -> None:
         """
         Loads the configuration a JSON text holds.
 
@@ -439,7 +440,7 @@ class JsonFlexConfig:
         """
         if self._config is None:
             raise RuntimeError("No configuration is loaded: load_file, "
-                               "load_json or set_config must be called first")
+                               "load_text or set_config must be called first")
         return self._config
 
     def _check_defaults(self, metadata: _Metadata) -> dict[str, Any]:
