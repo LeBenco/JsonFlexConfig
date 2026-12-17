@@ -4,6 +4,7 @@ all `ConfigError`, and the errors of the program that uses the library.
 """
 
 import json
+import math
 import os
 from collections.abc import Sequence
 from typing import Any
@@ -99,15 +100,19 @@ class ValueOutOfRangeError(ConfigError):
         super().__init__(message, param, context)
 
 class UnauthorizedValueError(ConfigError):
-    """Raised when a param value is not in the set of authorized values
-       or is in the set of forbidden values"""
+    """Raised when a param value is not in the set of authorized values,
+       is in the set of forbidden values, or is a number JSON does not hold
+       (`NaN`, `Infinity`)"""
     def __init__(self, param: str, value: Any, authorized_values: Any,
                  context: str | None = "") -> None:
         source = f'"{param}"'
         if context:
             source += f' in "{context}"'
 
-        if authorized_values:
+        if isinstance(value, float) and not math.isfinite(value):
+            message = f'Value error on {source}: "{value}" is not a number'\
+                      +' JSON holds'
+        elif authorized_values:
             message = f'Value error on {source}: wrong value ("{value}"'\
                      +f', expecting one of {authorized_values})'
         else:
