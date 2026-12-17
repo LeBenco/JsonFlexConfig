@@ -20,11 +20,13 @@ classifiers = [
 dependencies = []
 
 [project.urls]
+Documentation = "https://lebenco.github.io/JsonFlexConfig/"
 Repository = "https://github.com/LeBenco/JsonFlexConfig"
 Issues = "https://github.com/LeBenco/JsonFlexConfig/issues"
 
 [dependency-groups]
-dev = ["pytest>=9.2.0"]
+# pdoc makes the reference from the docstrings: see .github/workflows/docs.yml
+dev = ["pdoc>=16.0.0", "pytest>=9.2.0"]
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14"]
