@@ -54,8 +54,9 @@ class JsonFlexConfig:
     2. Instantiate `JsonFlexConfig`<br>
        Create a `JsonFlexConfig` object using the previously defined metadata.
     3. Load and Validate Data<br>
-       Open a JSON configuration file with the `JsonFlexConfig` object.
-       Alternatively, data can be loaded directly from a Python dictionary,
+       Open a JSON configuration file with the `JsonFlexConfig` object
+       (`load_file`). Alternatively, data can be loaded from a JSON text
+       (`load_json`), or directly from a Python dictionary (`set_config`),
        providing it has the same structure as the data a JSON parser would
        create. The JSON file must contain a dictionary where each key is a
        string representing a parameter name, and the corresponding value is
