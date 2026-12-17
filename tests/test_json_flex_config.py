@@ -43,14 +43,14 @@ METADATA = {
     "columns": {"type": int, "min": 1, "max": 12, "default": DEFAULT_COLUMNS},
     "ratio": {"type": float, "min": 0, "max": 1},
     "enabled": {"type": bool},
-    "folders": {"type": list, "content": str, "min_size": 1, "max_size": 3},
-    "color": {"type": list, "content": int, "size": 3},
-    "views": {"type": list, "content": {"type": dict, "content": {
+    "folders": {"type": list, "items": str, "min_size": 1, "max_size": 3},
+    "color": {"type": list, "items": int, "size": 3},
+    "views": {"type": list, "items": {"type": dict, "params": {
         "name": {"type": str, "mandatory": True},
         "kind": {"type": str, "mandatory": True, "values": ("smart", "playlist")},
         "rows": {"type": int, "min": 1},
     }}},
-    "window": {"type": dict, "content": {
+    "window": {"type": dict, "params": {
         "width": {"type": int, "mandatory": True, "min": 100},
         "title": {"type": str},
     }},
@@ -86,7 +86,7 @@ def loaded(**values):
 def test_accepts_a_configuration_that_follows_its_metadata(values):
     """Bounds and sizes are accepted at their limits; a parameter that is
     not mandatory may be left out."""
-    JsonFlexConfig(METADATA).set_config(configuration(**values))
+    JsonFlexConfig(METADATA).load_config(configuration(**values))
 
 
 # --- A configuration that is refused ---
@@ -98,7 +98,7 @@ def test_accepts_a_configuration_that_follows_its_metadata(values):
 ])
 def test_refuses_a_missing_mandatory_parameter_and_an_unknown_one(config, error):
     with pytest.raises(error):
-        JsonFlexConfig(METADATA).set_config(config)
+        JsonFlexConfig(METADATA).load_config(config)
 
 
 @pytest.mark.parametrize("values", [
@@ -110,7 +110,7 @@ def test_refuses_a_value_of_another_type(values):
     """The type is the exact one: a boolean is not taken for a number, nor
     a number for a boolean."""
     with pytest.raises(BadValueTypeError):
-        JsonFlexConfig(METADATA).set_config(configuration(**values))
+        JsonFlexConfig(METADATA).load_config(configuration(**values))
 
 
 def test_takes_a_whole_number_for_a_decimal_one():
@@ -132,7 +132,7 @@ def test_takes_a_whole_number_for_a_decimal_one():
 @pytest.mark.parametrize("values", [{"folders": ["a", 2]}, {"color": [10, "20", 30]}])
 def test_refuses_a_list_that_holds_an_item_of_another_type(values):
     with pytest.raises(BadValueTypeError):
-        JsonFlexConfig(METADATA).set_config(configuration(**values))
+        JsonFlexConfig(METADATA).load_config(configuration(**values))
 
 
 @pytest.mark.parametrize("values", [
@@ -140,7 +140,7 @@ def test_refuses_a_list_that_holds_an_item_of_another_type(values):
 ])
 def test_refuses_a_number_out_of_its_bounds(values):
     with pytest.raises(ValueOutOfRangeError):
-        JsonFlexConfig(METADATA).set_config(configuration(**values))
+        JsonFlexConfig(METADATA).load_config(configuration(**values))
 
 
 @pytest.mark.parametrize("values", [
@@ -150,19 +150,19 @@ def test_refuses_a_number_out_of_its_bounds(values):
 ])
 def test_refuses_a_text_or_a_list_of_the_wrong_size(values):
     with pytest.raises(BadSequenceSizeError):
-        JsonFlexConfig(METADATA).set_config(configuration(**values))
+        JsonFlexConfig(METADATA).load_config(configuration(**values))
 
 
 @pytest.mark.parametrize("values", [{"language": "de"}, {"nickname": "admin"}])
 def test_refuses_a_value_that_is_not_allowed_or_is_forbidden(values):
     with pytest.raises(UnauthorizedValueError):
-        JsonFlexConfig(METADATA).set_config(configuration(**values))
+        JsonFlexConfig(METADATA).load_config(configuration(**values))
 
 
 @pytest.mark.parametrize("code", ["abc", "AB", "ABCD"])
 def test_refuses_a_text_that_does_not_match_its_pattern(code):
     with pytest.raises(RegexMismatchError):
-        JsonFlexConfig(METADATA).set_config(configuration(code=code))
+        JsonFlexConfig(METADATA).load_config(configuration(code=code))
 
 
 # --- Parameters inside a parameter: a dictionary, a list of dictionaries ---
@@ -181,12 +181,12 @@ def test_refuses_a_text_that_does_not_match_its_pattern(code):
 ])
 def test_applies_the_rules_of_the_parameters_inside_a_parameter(values, error):
     with pytest.raises(error):
-        JsonFlexConfig(METADATA).set_config(configuration(**values))
+        JsonFlexConfig(METADATA).load_config(configuration(**values))
 
 
 def test_names_the_parameter_and_where_it_is_when_it_refuses_it():
     with pytest.raises(ConfigError) as refusal:
-        JsonFlexConfig(METADATA).set_config(configuration(window={"width": "800"}))
+        JsonFlexConfig(METADATA).load_config(configuration(window={"width": "800"}))
 
     assert "width" in str(refusal.value)
     assert "window" in str(refusal.value)
@@ -202,7 +202,7 @@ def test_quotes_once_the_name_and_the_value_it_refuses(values, error):
     (param, value), = values.items()
 
     with pytest.raises(error) as refusal:
-        JsonFlexConfig(METADATA).set_config(configuration(**values))
+        JsonFlexConfig(METADATA).load_config(configuration(**values))
 
     message = str(refusal.value)
     assert f'"{param}"' in message and '""' not in message
@@ -220,16 +220,16 @@ def test_accepts_a_value_the_rule_of_its_parameter_checked_itself():
 
 def test_refuses_a_value_the_rule_of_its_parameter_refuses():
     with pytest.raises(ValueOutOfRangeError):
-        JsonFlexConfig(METADATA).set_config(configuration(reference=-1))
+        JsonFlexConfig(METADATA).load_config(configuration(reference=-1))
 
 
 @pytest.mark.parametrize("reference, error", [("abc", RegexMismatchError),
                                               (1.5, BadValueTypeError)])
 def test_applies_the_other_rules_to_a_value_the_rule_of_its_parameter_leaves_to_them(
         reference, error):
-    JsonFlexConfig(METADATA).set_config(configuration(reference="ABC"))
+    JsonFlexConfig(METADATA).load_config(configuration(reference="ABC"))
     with pytest.raises(error):
-        JsonFlexConfig(METADATA).set_config(configuration(reference=reference))
+        JsonFlexConfig(METADATA).load_config(configuration(reference=reference))
 
 
 # --- Reading values ---
@@ -439,13 +439,13 @@ def test_keeps_the_saved_values_when_changes_are_discarded_after_saving(config_f
 
 
 def test_accepts_a_list_whose_items_have_no_rule():
-    """« content » is optional for a list: without it, any item goes."""
-    JsonFlexConfig(METADATA).set_config(configuration(notes=["anything", 2]))
+    """« items » is optional for a list: without it, any item goes."""
+    JsonFlexConfig(METADATA).load_config(configuration(notes=["anything", 2]))
 
 
 def test_refuses_as_a_configuration_error_a_list_item_that_is_not_a_dictionary():
     with pytest.raises(BadValueTypeError):
-        JsonFlexConfig(METADATA).set_config(configuration(views=[3]))
+        JsonFlexConfig(METADATA).load_config(configuration(views=[3]))
 
 
 def test_raises_unknown_param_when_the_configuration_was_not_loaded_from_a_file():
@@ -473,21 +473,21 @@ def test_names_the_file_of_an_unknown_parameter_when_there_is_one(tmp_path):
 
 def test_names_the_parameter_whose_value_does_not_match_its_pattern():
     with pytest.raises(RegexMismatchError) as raised:
-        JsonFlexConfig(METADATA).set_config(configuration(code="abc"))
+        JsonFlexConfig(METADATA).load_config(configuration(code="abc"))
 
     assert '"code"' in str(raised.value)
 
 
 def test_tells_which_values_a_parameter_may_take():
     with pytest.raises(UnauthorizedValueError) as raised:
-        JsonFlexConfig(METADATA).set_config(configuration(language="de"))
+        JsonFlexConfig(METADATA).load_config(configuration(language="de"))
 
     assert "expecting one of ['en', 'fr']" in str(raised.value)
 
 
 def test_closes_the_quotes_around_what_holds_a_parameter_whose_value_is_not_allowed():
     with pytest.raises(UnauthorizedValueError) as raised:
-        JsonFlexConfig(METADATA).set_config(
+        JsonFlexConfig(METADATA).load_config(
             configuration(views=[{"name": "To see", "kind": "list"}]))
 
     assert str(raised.value).count('"') % 2 == 0
@@ -504,7 +504,7 @@ def test_changes_and_discards_a_value_of_a_configuration_given_as_a_dictionary()
     only set when a configuration was read from JSON.
     """
     config = JsonFlexConfig(METADATA)
-    config.set_config(configuration())
+    config.load_config(configuration())
 
     config.set_value("columns", 4)
     assert config.get_value("columns") == 4
@@ -517,7 +517,7 @@ def test_names_the_list_and_the_place_of_an_item_it_refuses():
     """The place of an item in a list was written as the whole item, and the
     name of the list was left out."""
     with pytest.raises(MissingMandatoryError) as refusal:
-        JsonFlexConfig(METADATA).set_config(
+        JsonFlexConfig(METADATA).load_config(
             configuration(views=[VIEW, {"name": "To see"}]))
 
     message = str(refusal.value)
@@ -528,17 +528,17 @@ def test_names_the_list_and_the_place_of_an_item_it_refuses():
 def test_accepts_a_list_of_dictionaries_whose_items_have_no_rule():
     """A list of dictionaries described without the rules of their keys
     raised a `KeyError`."""
-    config = JsonFlexConfig({"items": {"type": list, "content": {"type": dict}}})
+    config = JsonFlexConfig({"items": {"type": list, "items": {"type": dict}}})
 
-    config.set_config({"items": [{"any": 1}]})
+    config.load_config({"items": [{"any": 1}]})
     with pytest.raises(BadValueTypeError):
-        config.set_config({"items": [3]})
+        config.load_config({"items": [3]})
 
 
 def test_takes_whole_numbers_for_the_decimals_of_a_list():
     """A whole number is taken for a decimal one in a parameter, and was
     refused in a list of decimals."""
-    config = JsonFlexConfig({"weights": {"type": list, "content": float}})
+    config = JsonFlexConfig({"weights": {"type": list, "items": float}})
 
     config.load_text('{"weights": [1, 0.5]}')
 
@@ -557,12 +557,12 @@ def test_keeps_its_values_when_the_configuration_it_gave_is_changed():
 
 
 def test_keeps_its_values_when_the_configuration_it_was_given_is_changed():
-    """`set_config` kept the dictionary of the caller, and changed it: a whole
+    """`load_config` kept the dictionary of the caller, and changed it: a whole
     number written for a decimal became a decimal in the caller's hands."""
     given = configuration(columns=4, ratio=1)
     config = JsonFlexConfig(METADATA)
 
-    config.set_config(given)
+    config.load_config(given)
     given["columns"] = "many"
 
     assert config.get_value("columns") == 4
@@ -572,7 +572,7 @@ def test_keeps_its_values_when_the_configuration_it_was_given_is_changed():
 def test_refuses_plainly_to_save_a_configuration_that_has_no_file():
     """With no file given and none loaded, saving failed on `open(None)`."""
     config = JsonFlexConfig(METADATA)
-    config.set_config(configuration())
+    config.load_config(configuration())
 
     with pytest.raises(ValueError, match="file"):
         config.save()
@@ -665,7 +665,7 @@ def test_gives_no_null_to_the_rule_of_its_own_of_a_parameter():
     metadata = {"any": {"type": str, "check": lambda param, value, path: True}}
 
     with pytest.raises(BadValueTypeError):
-        JsonFlexConfig(metadata).set_config({"any": None})
+        JsonFlexConfig(metadata).load_config({"any": None})
 
 
 def test_reads_the_default_value_of_a_parameter_that_was_unset():
@@ -718,16 +718,26 @@ def test_refuses_a_file_that_holds_a_number_json_does_not_know(number):
             '{"name": "library", "ratio": %s}' % number)
 
 
-@pytest.mark.parametrize("param, value", [
-    ("ratio", float("nan")), ("ratio", float("inf")),
-    ("notes", [1.5, float("-inf")]), ("window", {"width": 100, "title": float("nan")}),
+@pytest.mark.parametrize("param, value, error", [
+    ("ratio", float("nan"), UnauthorizedValueError),
+    ("ratio", float("inf"), ValueOutOfRangeError),
+    ("notes", [1.5, float("-inf")], UnauthorizedValueError),
+    ("window", {"width": 100, "title": float("nan")}, BadValueTypeError),
 ])
-def test_refuses_to_be_given_a_number_json_does_not_know(param, value):
-    """Wherever it stands, under a rule or in a list no rule describes."""
+def test_refuses_to_be_given_a_number_json_does_not_know(param, value, error):
+    """Wherever it stands, under a rule or in a list no rule describes. Where
+    a decimal is expected, it is a value that is not allowed, of the right
+    type: it was told as a value of another type. An infinite one is first
+    over the bound of a parameter that has one."""
     config = loaded()
 
-    with pytest.raises(ConfigError):
+    with pytest.raises(error):
         config.set_value(param, value)
+
+
+def test_tells_why_a_number_json_does_not_know_is_refused():
+    with pytest.raises(UnauthorizedValueError, match='"ratio".*nan.*JSON'):
+        loaded().set_value("ratio", float("nan"))
 
 
 def test_tells_a_text_that_is_not_json_as_an_error_of_the_configuration():
@@ -740,14 +750,14 @@ def test_tells_a_text_that_is_not_json_as_an_error_of_the_configuration():
     pytest.param({"columns": {"default": 6}}, id="no_type"),
     pytest.param({"columns": {"type": int, "min": 1, "default": 0}}, id="default_out_of_bounds"),
     pytest.param({"language": {"type": str, "default": 3}}, id="default_of_another_type"),
-    pytest.param({"views": {"type": list, "default": [{"name": "All"}], "content": {
-        "type": dict, "content": {"name": {"type": str}, "kind": {"type": str, "mandatory": True}}}}},
+    pytest.param({"views": {"type": list, "default": [{"name": "All"}], "items": {
+        "type": dict, "params": {"name": {"type": str}, "kind": {"type": str, "mandatory": True}}}}},
         id="default_that_misses_a_mandatory_key"),
-    pytest.param({"window": {"type": dict, "content": {
+    pytest.param({"window": {"type": dict, "params": {
         "width": {"type": int, "default": 800}}}}, id="default_inside_a_dictionary"),
-    pytest.param({"views": {"type": list, "content": {"type": dict, "content": {
+    pytest.param({"views": {"type": list, "items": {"type": dict, "params": {
         "rows": {"type": int, "default": 1}}}}}, id="default_inside_the_items_of_a_list"),
-    pytest.param({"window": {"type": dict, "content": {"width": {"min": 100}}}},
+    pytest.param({"window": {"type": dict, "params": {"width": {"min": 100}}}},
                  id="no_type_inside_a_dictionary"),
 ])
 def test_refuses_metadata_that_are_wrong_when_it_is_built(metadata):
@@ -766,15 +776,15 @@ def test_refuses_metadata_that_are_wrong_when_it_is_built(metadata):
 
 def test_reads_as_a_decimal_a_default_value_written_as_a_whole_number():
     config = JsonFlexConfig({"ratio": {"type": float, "default": 1}})
-    config.set_config({})
+    config.load_config({})
 
     assert type(config.get_value("ratio")) is float
 
 
 def test_keeps_its_default_values_when_the_metadata_are_changed_afterwards():
-    metadata = {"folders": {"type": list, "content": str, "default": ["a"]}}
+    metadata = {"folders": {"type": list, "items": str, "default": ["a"]}}
     config = JsonFlexConfig(metadata)
-    config.set_config({})
+    config.load_config({})
 
     metadata["folders"]["default"].append("b")
 
@@ -785,7 +795,7 @@ def test_keeps_its_default_values_when_the_metadata_are_changed_afterwards():
     pytest.param({"type": str, "minsize": 2}, id="unknown_rule"),
     pytest.param({"type": str, "ui": "Select"}, id="key_of_the_application_among_the_rules"),
     pytest.param({"type": str, "custom": "Select"}, id="custom_that_is_not_a_dictionary"),
-    pytest.param({"type": list, "content": {"type": dict, "ui": "Rows"}},
+    pytest.param({"type": list, "items": {"type": dict, "ui": "Rows"}},
                  id="key_of_the_application_among_the_rules_of_items"),
     pytest.param({"type": tuple}, id="type_json_does_not_have"),
     pytest.param({"type": "str"}, id="type_given_by_its_name"),
@@ -816,15 +826,18 @@ def test_keeps_its_default_values_when_the_metadata_are_changed_afterwards():
     pytest.param({"type": str, "min": 1}, id="bound_for_a_text"),
     pytest.param({"type": bool, "max": 1}, id="bound_for_a_boolean"),
     pytest.param({"type": dict, "size": 2}, id="size_for_a_dictionary"),
-    pytest.param({"type": str, "content": str}, id="content_for_a_text"),
-    pytest.param({"type": list, "content": "str"}, id="items_of_a_type_given_by_its_name"),
-    pytest.param({"type": list, "content": tuple}, id="items_of_a_type_json_does_not_have"),
-    pytest.param({"type": list, "content": {"type": dict, "mandatory": True}},
+    pytest.param({"type": str, "items": str}, id="items_for_a_text"),
+    pytest.param({"type": dict, "items": int}, id="items_for_a_dictionary"),
+    pytest.param({"type": list, "params": {"rows": {"type": int}}}, id="params_for_a_list"),
+    pytest.param({"type": list, "content": str}, id="former_name_of_items"),
+    pytest.param({"type": list, "items": "str"}, id="items_of_a_type_given_by_its_name"),
+    pytest.param({"type": list, "items": tuple}, id="items_of_a_type_json_does_not_have"),
+    pytest.param({"type": list, "items": {"type": dict, "mandatory": True}},
                  id="items_given_a_rule_they_do_not_take"),
-    pytest.param({"type": dict, "content": str}, id="dictionary_described_by_a_type"),
-    pytest.param({"type": dict, "content": {"width": {"type": int, "maxi": 9}}},
+    pytest.param({"type": dict, "params": str}, id="dictionary_described_by_a_type"),
+    pytest.param({"type": dict, "params": {"width": {"type": int, "maxi": 9}}},
                  id="unknown_rule_inside_a_dictionary"),
-    pytest.param({"type": list, "content": {"type": dict, "content": {
+    pytest.param({"type": list, "items": {"type": dict, "params": {
         "rows": {"type": int, "min": "1"}}}}, id="wrong_rule_inside_the_items_of_a_list"),
 ])
 def test_refuses_rules_that_could_not_be_applied_as_they_read(rules):
@@ -849,7 +862,7 @@ def test_refuses_a_parameter_whose_name_is_not_a_text():
 
 
 def test_names_the_place_of_a_wrong_rule_inside_the_items_of_a_list():
-    metadata = {"views": {"type": list, "content": {"type": dict, "content": {
+    metadata = {"views": {"type": list, "items": {"type": dict, "params": {
         "rows": {"type": int, "minimum": 1}}}}}
 
     with pytest.raises(MetadataError, match=r'views\[\]\.rows.*minimum'):
@@ -867,14 +880,14 @@ def test_leaves_to_the_application_what_it_keeps_in_custom():
     """
     metadata = {
         "columns": {"type": int, "max": 12, "custom": {"ui": "Spin"}},
-        "window": {"type": dict, "custom": {"ui": "Group"}, "content": {
+        "window": {"type": dict, "custom": {"ui": "Group"}, "params": {
             "width": {"type": int, "custom": {"ui": "Spin", "unit": "pixels"}}}},
-        "views": {"type": list, "content": {"type": dict, "custom": {"ui": "Rows"}, "content": {
+        "views": {"type": list, "items": {"type": dict, "custom": {"ui": "Rows"}, "params": {
             "rows": {"type": int, "custom": {}}}}},
     }
     config = JsonFlexConfig(metadata)
 
-    config.set_config({"columns": 12, "window": {"width": 800}, "views": [{"rows": 2}]})
+    config.load_config({"columns": 12, "window": {"width": 800}, "views": [{"rows": 2}]})
     with pytest.raises(ValueOutOfRangeError):
         config.set_value("columns", 13)
     assert config.get_metadata()["columns"]["custom"]["ui"] == "Spin"
@@ -884,14 +897,14 @@ def test_leaves_to_the_application_what_it_keeps_in_custom():
     ({"type": float, "min": 0, "max": math.inf}, 1e300),
     ({"type": float, "values": [0, 1]}, 1),
     ({"type": bool}, True),
-    ({"type": list, "content": bool}, [True, False]),
-    ({"type": list, "content": dict}, [{"any": 1}]),
+    ({"type": list, "items": bool}, [True, False]),
+    ({"type": list, "items": dict}, [{"any": 1}]),
     ({"type": str, "mandatory": False, "default": "en"}, "fr"),
 ])
 def test_accepts_rules_that_are_unusual_and_right(rules, value):
     """A bound may be infinite, which a value may not; a whole number
     stands for a decimal in the values allowed as in a configuration."""
-    JsonFlexConfig({"param": rules}).set_config({"param": value})
+    JsonFlexConfig({"param": rules}).load_config({"param": value})
 
 
 @pytest.mark.parametrize("values, param, context", [
@@ -985,8 +998,8 @@ def test_tells_every_wrong_default_value_as_an_error_of_the_program():
 
 @pytest.mark.parametrize("load_another", [
     lambda config: config.load_text(json.dumps(configuration(columns=3))),
-    lambda config: config.set_config(configuration(columns=3)),
-], ids=["load_text", "set_config"])
+    lambda config: config.load_config(configuration(columns=3)),
+], ids=["load_text", "load_config"])
 def test_saves_to_no_file_a_configuration_that_came_from_none(config_file, load_another):
     """
     Given a configuration loaded from a file, then another one that comes
@@ -1044,7 +1057,7 @@ def test_takes_the_keys_of_a_dictionary_for_the_values_allowed():
     config = JsonFlexConfig({
         "language": {"type": str, "values": {"en": "English", "fr": "Français"}}})
 
-    config.set_config({"language": "fr"})
+    config.load_config({"language": "fr"})
     with pytest.raises(UnauthorizedValueError) as refusal:
         config.set_value("language", "de")
 
@@ -1058,7 +1071,7 @@ def test_keeps_its_rules_when_the_metadata_are_changed_afterwards():
     metadata = {"columns": {"type": int, "max": 12},
                 "language": {"type": str, "values": ["en", "fr"]}}
     config = JsonFlexConfig(metadata)
-    config.set_config({})
+    config.load_config({})
 
     metadata["columns"]["max"] = 100
     metadata["language"]["values"].append("de")

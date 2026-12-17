@@ -56,7 +56,7 @@ class JsonFlexConfig:
     3. Load and Validate Data<br>
        Open a JSON configuration file with the `JsonFlexConfig` object
        (`load_file`). Alternatively, data can be loaded from a JSON text
-       (`load_text`), or directly from a Python dictionary (`set_config`),
+       (`load_text`), or directly from a Python dictionary (`load_config`),
        providing it has the same structure as the data a JSON parser would
        create. The JSON file must contain a dictionary where each key is a
        string representing a parameter name, and the corresponding value is
@@ -82,8 +82,8 @@ class JsonFlexConfig:
     | `"label"` | every parameter | anything | Describes the parameter, at the developer's disposal for display purposes: `get_label` returns it. |
     | `"custom"` | every parameter | dictionary | What the application adds for itself: the library does not read it. See « Additional metadata ». |
     | `"check"` | every parameter | function | A rule of its own, for a value the other rules cannot describe: see below. |
-    | `"content"` | `list` | one of the types above, or `{"type": dict, "content": ...}` | Type of every item of the list. For a list of dictionaries, the inner `"content"` holds the rules of their sub-parameters, with the same structure as the metadata. Without `"content"`, the items are not checked. |
-    | `"content"` | `dict` | dictionary of rules, by the names of the sub-parameters | Rules of the sub-parameters of the dictionary, with the same structure as the metadata. Without `"content"`, the dictionary is not checked. |
+    | `"items"` | `list` | one of the types above, or `{"type": dict, "params": ...}` | Type of every item of the list. For a list of dictionaries, `"params"` holds the rules of their sub-parameters, as for a dictionary. Without `"items"`, the items are not checked. |
+    | `"params"` | `dict` | dictionary of rules, by the names of the sub-parameters | Rules of the sub-parameters of the dictionary, with the same structure as the metadata. Without `"params"`, the dictionary is not checked. |
     | `"size"` | `str`, `list` | whole number, zero or more | Number of characters of the string, or of items of the list. Not with `"min_size"` or `"max_size"`. |
     | `"min_size"`, `"max_size"` | `str`, `list` | whole number, zero or more | Smallest and largest number of characters of the string, or of items of the list. |
     | `"regex"` | `str` | regular expression, in the `re` format | The whole string must match it. |
@@ -137,7 +137,7 @@ class JsonFlexConfig:
 
     # Reading, changing and saving
 
-    Once a configuration is loaded (`load_file`, `load_text` or `set_config`):
+    Once a configuration is loaded (`load_file`, `load_text` or `load_config`):
      * `get_value` returns the value of a parameter, its default value if the
        configuration does not set it, or `None`. What is returned is a copy,
        and a list is returned as a tuple: a value is changed by `set_value`
@@ -166,16 +166,16 @@ class JsonFlexConfig:
      * `BadNameError`: Raised when a param name is not defined in the
                        metadata.
      * `BadValueTypeError`: Raised when a value does not match the expected
-                            type, which `null` and the numbers JSON does not
-                            hold (`NaN`, `Infinity`) never do.
+                            type, which `null` never does.
      * `MissingMandatoryError`: Raised when a mandatory param is missing, or
                                 when `unset_value` is asked to leave one
                                 without a value.
      * `ValueOutOfRangeError`: Raised when a digital param value is out of
                                range.
      * `UnauthorizedValueError`: Raised when a param value is not in the
-                                 set of authorized values or is in the set
-                                 of forbidden values.
+                                 set of authorized values, is in the set of
+                                 forbidden values, or is a number JSON does
+                                 not hold (`NaN`, `Infinity`).
      * `BadSequenceSizeError`: Raised when a sequence param size is wrong
      * `RegexMismatchError`: Raised when a string doesn't match a RegEx.
      * `ConfigErrorGroup`: Raised when a configuration breaks several
@@ -275,9 +275,9 @@ class JsonFlexConfig:
             config = json.loads(text, parse_constant=_refuse_constant)
         except (ValueError, RecursionError) as error:
             raise BadJsonError(path, error) from error
-        self.set_config(config)
+        self.load_config(config)
 
-    def set_config(self, config: dict[str, Any]) -> None:
+    def load_config(self, config: dict[str, Any]) -> None:
         """
         Takes a dictionary for the configuration, as a JSON reader would
         have made it. The changes made before cannot be discarded any more,
@@ -447,7 +447,7 @@ class JsonFlexConfig:
         """
         if self._config is None:
             raise RuntimeError("No configuration is loaded: load_file, "
-                               "load_text or set_config must be called first")
+                               "load_text or load_config must be called first")
         return self._config
 
     def _check_defaults(self, metadata: _Metadata) -> dict[str, Any]:
@@ -655,11 +655,11 @@ class JsonFlexConfig:
                                             param_path)
                 # The parameters inside a dictionary of the list are
                 # named by the list and the place of the dictionary
-                if rules.content is not None:
-                    self._check_config(item, rules.content,
+                if rules.params is not None:
+                    self._check_config(item, rules.params,
                                        f"{full_param}[{index}]", errors)
-        elif rules.content is not None:
-            self._check_config(value, rules.content, full_param,
+        elif rules.params is not None:
+            self._check_config(value, rules.params, full_param,
                                errors)
 
         ######## BOUNDS OF A NUMBER
@@ -731,9 +731,9 @@ def _refuse_constant(name: str) -> NoReturn:
 
 def _refuse_non_finite(param: str, value: Any) -> None:
     """
-    Raises a `BadValueTypeError` if a value is, or holds at any depth, a
-    number JSON cannot hold: not a number, or an infinite one. It would pass
-    every bound, and could not be written to a file.
+    Raises an `UnauthorizedValueError` if a value is, or holds at any depth,
+    a number JSON cannot hold: not a number, or an infinite one. It would
+    pass every bound, and could not be written to a file.
 
     Parameters:
      * `param`: the parameter the value is given to
@@ -741,7 +741,7 @@ def _refuse_non_finite(param: str, value: Any) -> None:
     """
     if isinstance(value, float):
         if not math.isfinite(value):
-            raise BadValueTypeError(param, value, "a finite number", "")
+            raise UnauthorizedValueError(param, value, None, "")
     elif isinstance(value, (list, tuple)):
         for item in value:
             _refuse_non_finite(param, item)
