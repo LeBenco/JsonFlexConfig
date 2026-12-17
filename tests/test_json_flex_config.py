@@ -11,10 +11,8 @@ import sys
 
 import pytest
 
-import json_flex_config
-
 from json_flex_config import (BadJsonError, BadNameError, BadSequenceSizeError, BadValueTypeError,
-                            ConfigError, UnknownParamError, JsonFlexConfig, MetadataError,
+                            ConfigError, ConfigErrorGroup, UnknownParamError, JsonFlexConfig, MetadataError,
                             MissingMandatoryError, NotAnObjectError,
                             RegexMismatchError,
                             UnauthorizedValueError, ValueOutOfRangeError)
@@ -591,7 +589,7 @@ def test_leaves_the_file_as_it_was_when_saving_fails(config_file, monkeypatch):
     def failing_dumps(*args, **kwargs):
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(json_flex_config.json, "dumps", failing_dumps)
+    monkeypatch.setattr(json, "dumps", failing_dumps)
     with pytest.raises(RuntimeError):
         config.save()
 
@@ -785,6 +783,10 @@ def test_keeps_its_default_values_when_the_metadata_are_changed_afterwards():
 
 @pytest.mark.parametrize("rules", [
     pytest.param({"type": str, "minsize": 2}, id="unknown_rule"),
+    pytest.param({"type": str, "ui": "Select"}, id="key_of_the_application_among_the_rules"),
+    pytest.param({"type": str, "custom": "Select"}, id="custom_that_is_not_a_dictionary"),
+    pytest.param({"type": list, "content": {"type": dict, "ui": "Rows"}},
+                 id="key_of_the_application_among_the_rules_of_items"),
     pytest.param({"type": tuple}, id="type_json_does_not_have"),
     pytest.param({"type": "str"}, id="type_given_by_its_name"),
     pytest.param({"type": str, "mandatory": "yes"}, id="mandatory_that_is_not_a_boolean"),
@@ -854,25 +856,28 @@ def test_names_the_place_of_a_wrong_rule_inside_the_items_of_a_list():
         JsonFlexConfig(metadata)
 
 
-def test_leaves_to_the_application_the_keys_that_start_with_its_prefix():
+def test_leaves_to_the_application_what_it_keeps_in_custom():
     """
-    Given metadata that hold, at every level, a key the application adds
-    for itself (the widget a parameter is edited with, for one)
+    Given metadata that hold, at every level, what the application adds for
+    itself (the widget a parameter is edited with, for one), in `"custom"`
     When the configuration is built
-    Then it is accepted, and the rules beside the key are applied: the
-    prefix `x_` is the room left to an application among the rules.
+    Then it is accepted, the rules beside it are applied, and the
+    application finds what it added where it put it. Whatever key the
+    library did not know was left aside, a rule misspelt among them.
     """
-    config = JsonFlexConfig({
-        "columns": {"type": int, "max": 12, "x_ui": "Spin"},
-        "window": {"type": dict, "x_ui": "Group", "content": {
-            "width": {"type": int, "x_ui": "Spin"}}},
-        "views": {"type": list, "content": {"type": dict, "x_ui": "Rows", "content": {
-            "rows": {"type": int, "x_unit": "rows"}}}},
-    })
+    metadata = {
+        "columns": {"type": int, "max": 12, "custom": {"ui": "Spin"}},
+        "window": {"type": dict, "custom": {"ui": "Group"}, "content": {
+            "width": {"type": int, "custom": {"ui": "Spin", "unit": "pixels"}}}},
+        "views": {"type": list, "content": {"type": dict, "custom": {"ui": "Rows"}, "content": {
+            "rows": {"type": int, "custom": {}}}}},
+    }
+    config = JsonFlexConfig(metadata)
 
     config.set_config({"columns": 12, "window": {"width": 800}, "views": [{"rows": 2}]})
     with pytest.raises(ValueOutOfRangeError):
         config.set_value("columns", 13)
+    assert config.get_metadata()["columns"]["custom"]["ui"] == "Spin"
 
 
 @pytest.mark.parametrize("rules, value", [
@@ -887,6 +892,95 @@ def test_accepts_rules_that_are_unusual_and_right(rules, value):
     """A bound may be infinite, which a value may not; a whole number
     stands for a decimal in the values allowed as in a configuration."""
     JsonFlexConfig({"param": rules}).set_config({"param": value})
+
+
+@pytest.mark.parametrize("values, param, context", [
+    ({"columns": 99}, "columns", ""),
+    ({"colour": "blue"}, "colour", ""),
+    ({"folders": ["a", 3]}, "folders", ""),
+    ({"window": {"width": 50}}, "width", "window"),
+    ({"views": [VIEW, {"name": "Seen"}]}, "kind", "views[1]"),
+    ({"reference": -1}, "reference", ""),
+])
+def test_tells_which_parameter_an_error_is_about_and_what_holds_it(values, param, context):
+    """
+    Given a configuration that breaks a rule, at any depth, or that the
+    rule of its own of a parameter refuses
+    When the error is caught
+    Then it tells the parameter and what holds it apart from its message:
+    a screen of settings shows the field that is wrong. It had the message
+    only, and the names were to be read in its words.
+    """
+    with pytest.raises(ConfigError) as refusal:
+        loaded(**values)
+
+    assert (refusal.value.param, refusal.value.context) == (param, context)
+
+
+def test_tells_no_parameter_for_an_error_that_is_about_none():
+    with pytest.raises(BadJsonError) as refusal:
+        JsonFlexConfig(METADATA).load_json('{"name": ')
+
+    assert (refusal.value.param, refusal.value.context) == (None, "")
+
+
+SEVERAL_ERRORS = {"columns": 99, "colour": "blue", "language": "de",
+                  "window": {"width": 50, "height": 600},
+                  "views": [VIEW, {"name": 3}]}
+# The error of each parameter of `SEVERAL_ERRORS`, with what holds it. The
+# name of the library is missing too
+ALL_OF_THEM = {
+    (MissingMandatoryError, "name", ""), (BadNameError, "colour", ""),
+    (ValueOutOfRangeError, "columns", ""), (UnauthorizedValueError, "language", ""),
+    (BadNameError, "height", "window"), (ValueOutOfRangeError, "width", "window"),
+    (MissingMandatoryError, "kind", "views[1]"), (BadValueTypeError, "name", "views[1]"),
+}
+
+
+def test_tells_every_error_of_a_configuration_that_has_several():
+    """
+    Given a configuration that breaks the rules of several parameters, at
+    several depths
+    When it is loaded
+    Then one error tells them all, each on a line of its message and each
+    as an error of its own: a file written by hand is corrected in one
+    go. The first error alone was told, and the next one at the next try.
+    """
+    with pytest.raises(ConfigErrorGroup) as refusal:
+        JsonFlexConfig(METADATA).load_json(json.dumps(SEVERAL_ERRORS))
+
+    errors = refusal.value.errors
+    assert {(type(error), error.param, error.context) for error in errors} == ALL_OF_THEM
+    assert str(refusal.value).splitlines() == [str(error) for error in errors]
+    assert isinstance(refusal.value, ConfigError)
+
+
+def test_tells_one_error_as_itself():
+    """A configuration that breaks one rule raises the error of that rule,
+    which holds itself alone: what reads the errors of a configuration
+    reads them the same way whether there is one or several."""
+    with pytest.raises(ValueOutOfRangeError) as refusal:
+        loaded(columns=99)
+
+    assert refusal.value.errors == (refusal.value,)
+
+
+def test_keeps_its_values_when_a_value_given_has_several_errors():
+    config = loaded(window={"width": 800})
+
+    with pytest.raises(ConfigErrorGroup) as refusal:
+        config.set_value("window", {"width": 50, "height": 600})
+
+    assert len(refusal.value.errors) == 2
+    assert config.get_value("window") == {"width": 800}
+
+
+def test_tells_every_wrong_default_value_as_an_error_of_the_program():
+    metadata = {"columns": {"type": int, "max": 12, "default": 99},
+                "language": {"type": str, "values": ["en"], "default": "de"}}
+
+    with pytest.raises(MetadataError, match="(?s)columns.*language"):
+        JsonFlexConfig(metadata)
 
 
 def test_takes_the_keys_of_a_dictionary_for_the_values_allowed():
