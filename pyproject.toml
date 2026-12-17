@@ -1,0 +1,36 @@
+[project]
+name = "json-flex-config"
+version = "1.0.0"
+description = "A user-friendly JSON configuration manager with flexible rules validation and read/write access."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "LeBenco" }]
+keywords = ["json", "configuration", "settings", "validation"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
+]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/LeBenco/JsonFlexConfig"
+Issues = "https://github.com/LeBenco/JsonFlexConfig/issues"
+
+[dependency-groups]
+dev = ["pytest>=9.2.0"]
+
+[build-system]
+requires = ["uv_build>=0.13.10,<0.14"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# The tests run on the sources, without the package being installed.
+pythonpath = ["src"]
