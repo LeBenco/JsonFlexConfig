@@ -77,7 +77,7 @@ class BadValueTypeError(ConfigError):
 
 class MissingMandatoryError(ConfigError):
     """Raised when a mandatory param is missing"""
-    def __init__(self, param: str, context: str | None = None) -> None:
+    def __init__(self, param: str, context: str | None = "") -> None:
         message = f'Parameter error: missing mandatory "{param}"'
         if context:
             message += f' in "{context}"'
