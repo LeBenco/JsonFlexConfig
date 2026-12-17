@@ -256,7 +256,8 @@ class JsonFlexConfig:
 
     def load_text(self, text: str) -> None:
         """
-        Loads the configuration a JSON text holds.
+        Loads the configuration a JSON text holds. It comes from no file:
+        `save` must be given one afterwards.
 
         Raises:
          * A `ConfigError` if the text is not JSON, or breaks a rule. The
@@ -279,7 +280,9 @@ class JsonFlexConfig:
     def set_config(self, config: dict[str, Any]) -> None:
         """
         Takes a dictionary for the configuration, as a JSON reader would
-        have made it. The changes made before cannot be discarded any more.
+        have made it. The changes made before cannot be discarded any more,
+        and the configuration comes from no file: `save` must be given one
+        afterwards.
 
         Raises:
          * A `ConfigError` if the configuration breaks a rule. The
@@ -295,6 +298,10 @@ class JsonFlexConfig:
         self._check(config, self._rules)
         self._config = config
         self._previous = None
+        # The configuration held comes from no file any more: the one of a
+        # configuration loaded before is not written over with this one.
+        # `load_file` gives the file it read once the configuration is taken
+        self._path = None
 
     def get_config(self) -> dict[str, Any]:
         """
@@ -354,7 +361,7 @@ class JsonFlexConfig:
         """
         config = self._loaded()
         if param not in self._rules:
-            raise UnknownParamError(self._path, param)
+            raise UnknownParamError(param, self._path)
 
         if param in config:
             value = config[param]
@@ -377,7 +384,7 @@ class JsonFlexConfig:
          * `UnknownParamError` if the parameter is not in the metadata.
         """
         if param not in self._rules:
-            raise UnknownParamError(self._path, param)
+            raise UnknownParamError(param, self._path)
         return self._rules[param].label
 
     def set_value(self, param: str, value: Any) -> None:
@@ -393,7 +400,7 @@ class JsonFlexConfig:
         """
         config = self._loaded()
         if param not in self._rules:
-            raise UnknownParamError(self._path, param)
+            raise UnknownParamError(param, self._path)
 
         # A copy is kept, for the same reason as in `get_value`: the value
         # given stays the caller's, who may change it afterwards
@@ -415,7 +422,7 @@ class JsonFlexConfig:
         """
         config = self._loaded()
         if param not in self._rules:
-            raise UnknownParamError(self._path, param)
+            raise UnknownParamError(param, self._path)
 
         new_config = config.copy()
         new_config.pop(param, None)

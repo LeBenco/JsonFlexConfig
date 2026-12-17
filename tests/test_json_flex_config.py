@@ -983,6 +983,55 @@ def test_tells_every_wrong_default_value_as_an_error_of_the_program():
         JsonFlexConfig(metadata)
 
 
+@pytest.mark.parametrize("load_another", [
+    lambda config: config.load_text(json.dumps(configuration(columns=3))),
+    lambda config: config.set_config(configuration(columns=3)),
+], ids=["load_text", "set_config"])
+def test_saves_to_no_file_a_configuration_that_came_from_none(config_file, load_another):
+    """
+    Given a configuration loaded from a file, then another one that comes
+    from a text or from a dictionary
+    When it is saved without a file being given
+    Then saving is refused, and the file holds what it held: it was
+    written over with a configuration that did not come from it.
+    """
+    config = JsonFlexConfig(METADATA)
+    config.load_file(config_file)
+    before = config_file.read_bytes()
+
+    load_another(config)
+    with pytest.raises(ValueError, match="file"):
+        config.save()
+
+    assert config_file.read_bytes() == before
+
+
+def test_keeps_its_file_when_another_configuration_is_refused(config_file):
+    config = JsonFlexConfig(METADATA)
+    config.load_file(config_file)
+
+    with pytest.raises(ConfigError):
+        config.load_text(json.dumps(configuration(columns=99)))
+    config.set_value("columns", 5)
+    config.save()
+
+    assert json.loads(config_file.read_text(encoding="utf-8"))["columns"] == 5
+
+
+def test_tells_an_unknown_parameter_in_the_words_of_the_other_errors(config_file):
+    """Its message said « Param » and « option » where the others say
+    « Parameter », and it was built with the file before the parameter,
+    the other way round from every other error."""
+    config = JsonFlexConfig(METADATA)
+    config.load_file(config_file)
+
+    with pytest.raises(UnknownParamError) as refusal:
+        config.get_value("colour")
+
+    assert str(refusal.value) == f'Parameter error in {config_file}: "colour" is not in the metadata'
+    assert str(UnknownParamError("colour")) == 'Parameter error: "colour" is not in the metadata'
+
+
 def test_takes_the_keys_of_a_dictionary_for_the_values_allowed():
     """
     Given a parameter whose authorized values are the keys of a dictionary,
