@@ -48,9 +48,9 @@ metadata = {
     },
     "lists": {
         "type": list,
-        "content": {
+        "items": {
             "type": dict,
-            "content": {
+            "params": {
                 "name": {
                     "type": str,
                     "mandatory": True
@@ -78,20 +78,20 @@ metadata = {
     },
     "colors" :{
         "type": dict,
-        "content": {
+        "params": {
             "back": {
                 "type": dict,
-                "content": {
+                "params": {
                     "regular": {
                         "type": list,
                         "size": 3,
-                        "content": int,
+                        "items": int,
                         "mandatory": True
                     },
                     "transparent": {
                         "type": list,
                         "size": 4,
-                        "content": int
+                        "items": int
                     }
                 }
             }
