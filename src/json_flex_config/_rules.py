@@ -24,7 +24,7 @@ _RULE_TYPES: dict[str, tuple[type, ...] | None] = {
     "type": None, "mandatory": None, "default": None, "label": None,
     "custom": None,
     "check": None, "values": None, "forbidden_values": None,
-    "content": (list, dict),
+    "items": (list,), "params": (dict,),
     "size": (str, list), "min_size": (str, list), "max_size": (str, list),
     "regex": (str,),
     "min": (int, float), "max": (int, float),
@@ -60,7 +60,7 @@ class _Rules:
     ## Rules of the parameters inside this one, by their names: those of a
     #  dictionary, or of each of the dictionaries a list holds. `None` if
     #  they are not described
-    content: "Mapping[str, _Rules] | None"
+    params: "Mapping[str, _Rules] | None"
 
 
 
@@ -218,22 +218,24 @@ def _compile_param(rules: Any, where: str, nested: bool) -> _Rules:
     if minimum is not None and maximum is not None and minimum > maximum:
         refuse('has a "min" over its "max"')
 
-    ######## ITEMS OF A LIST, PARAMETERS INSIDE A DICTIONARY
+    ######## PARAMETERS INSIDE A DICTIONARY
+    params = None
+    if "params" in rules:
+        params = _compile(rules["params"], where)
+
+    ######## ITEMS OF A LIST
     item_type = None
-    content = None
-    if "content" in rules:
-        described = rules["content"]
-        if param_type is dict:
-            content = _compile(described, where)
-        elif isinstance(described, Mapping):
+    if "items" in rules:
+        described = rules["items"]
+        if isinstance(described, Mapping):
             # The rules of the items of a list: dictionaries, and the rules
-            # of their keys if they have any
+            # of their parameters if they have any
             items = f"{where}[]"
             for rule in described:
-                if rule not in ("type", "content", _CUSTOM):
+                if rule not in ("type", "params", _CUSTOM):
                     raise MetadataError(
                         f'"{items}" has the rule {rule!r}: the items of a '
-                        f'list take "type", "content" and "{_CUSTOM}" only')
+                        f'list take "type", "params" and "{_CUSTOM}" only')
             if not isinstance(described.get(_CUSTOM, {}), Mapping):
                 raise MetadataError(
                     f'"{items}" has a "{_CUSTOM}" that is not a dictionary')
@@ -243,12 +245,12 @@ def _compile_param(rules: Any, where: str, nested: bool) -> _Rules:
                     "dict: a list holds values of one simple type, or "
                     "dictionaries")
             item_type = dict
-            if "content" in described:
-                content = _compile(described["content"], items)
+            if "params" in described:
+                params = _compile(described["params"], items)
         elif any(described is json_type for json_type in _TYPES):
             item_type = described
         else:
-            refuse('has a "content" that is neither a type of JSON nor the '
+            refuse('has "items" that are neither a type of JSON nor the '
                    "rules of dictionaries")
 
     return _Rules(
@@ -256,4 +258,4 @@ def _compile_param(rules: Any, where: str, nested: bool) -> _Rules:
         check=rules.get("check"), values=values,
         forbidden_values=forbidden_values, size=size, min_size=min_size,
         max_size=max_size, pattern=pattern, min=minimum, max=maximum,
-        item_type=item_type, content=content)
+        item_type=item_type, params=params)
