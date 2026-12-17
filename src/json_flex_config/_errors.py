@@ -172,8 +172,8 @@ class UnknownParamError(LookupError):
     """Raised when reading or writing a param that is not in the metadata.
        It is an error of the program that asks for it, not of a
        configuration: it is no `ConfigError`"""
-    def __init__(self, file_path: _FilePath | None, param: str) -> None:
+    def __init__(self, param: str,
+                 file_path: _FilePath | None = None) -> None:
         source = f" in {file_path}" if file_path else ""
-        message = "Param error"+source+": \""+str(param)\
-                 +"\" is not a valid option"
-        super().__init__(message)
+        super().__init__(
+            f'Parameter error{source}: "{param}" is not in the metadata')
