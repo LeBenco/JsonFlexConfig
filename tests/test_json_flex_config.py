@@ -67,7 +67,7 @@ def configuration(**values):
 
 def loaded(**values):
     config = JsonFlexConfig(METADATA)
-    config.load_json(json.dumps(configuration(**values)))
+    config.load_text(json.dumps(configuration(**values)))
     return config
 
 
@@ -123,7 +123,7 @@ def test_takes_a_whole_number_for_a_decimal_one():
     """
     config = JsonFlexConfig(METADATA)
 
-    config.load_json(json.dumps(configuration(ratio=1)))
+    config.load_text(json.dumps(configuration(ratio=1)))
 
     assert config.get_value("ratio") == 1.0
     assert type(config.get_value("ratio")) is float
@@ -540,7 +540,7 @@ def test_takes_whole_numbers_for_the_decimals_of_a_list():
     refused in a list of decimals."""
     config = JsonFlexConfig({"weights": {"type": list, "content": float}})
 
-    config.load_json('{"weights": [1, 0.5]}')
+    config.load_text('{"weights": [1, 0.5]}')
 
     weights = config.get_value("weights")
     assert weights == (1.0, 0.5) and type(weights[0]) is float
@@ -602,7 +602,7 @@ def test_refuses_a_configuration_that_is_not_an_object(written):
     object: another value failed on an error that was not of the
     configuration."""
     with pytest.raises(NotAnObjectError, match="JSON object"):
-        JsonFlexConfig(METADATA).load_json(written)
+        JsonFlexConfig(METADATA).load_text(written)
 
 
 @pytest.mark.parametrize("written", [
@@ -714,7 +714,7 @@ def test_refuses_a_file_that_holds_a_number_json_does_not_know(number):
     """The JSON reader of Python takes them: such a number passed every
     bound, and was written back to a file other readers refuse."""
     with pytest.raises(BadJsonError, match=number):
-        JsonFlexConfig(METADATA).load_json(
+        JsonFlexConfig(METADATA).load_text(
             '{"name": "library", "ratio": %s}' % number)
 
 
@@ -733,7 +733,7 @@ def test_refuses_to_be_given_a_number_json_does_not_know(param, value):
 def test_tells_a_text_that_is_not_json_as_an_error_of_the_configuration():
     """A text loaded without a file raised the error of the JSON reader."""
     with pytest.raises(BadJsonError, match="line 1"):
-        JsonFlexConfig(METADATA).load_json('{"name": ')
+        JsonFlexConfig(METADATA).load_text('{"name": ')
 
 
 @pytest.mark.parametrize("metadata", [
@@ -919,7 +919,7 @@ def test_tells_which_parameter_an_error_is_about_and_what_holds_it(values, param
 
 def test_tells_no_parameter_for_an_error_that_is_about_none():
     with pytest.raises(BadJsonError) as refusal:
-        JsonFlexConfig(METADATA).load_json('{"name": ')
+        JsonFlexConfig(METADATA).load_text('{"name": ')
 
     assert (refusal.value.param, refusal.value.context) == (None, "")
 
@@ -947,7 +947,7 @@ def test_tells_every_error_of_a_configuration_that_has_several():
     go. The first error alone was told, and the next one at the next try.
     """
     with pytest.raises(ConfigErrorGroup) as refusal:
-        JsonFlexConfig(METADATA).load_json(json.dumps(SEVERAL_ERRORS))
+        JsonFlexConfig(METADATA).load_text(json.dumps(SEVERAL_ERRORS))
 
     errors = refusal.value.errors
     assert {(type(error), error.param, error.context) for error in errors} == ALL_OF_THEM
