@@ -30,14 +30,15 @@ See the class `JsonFlexConfig`.
 from ._config import JsonFlexConfig
 from ._errors import (
     BadJsonError, BadNameError, BadSequenceSizeError, BadValueTypeError,
-    ConfigError, ConfigErrorGroup, MetadataError, MissingMandatoryError, NotAnObjectError,
+    CaseMismatchError, ConfigError, ConfigErrorGroup, MetadataError,
+    MissingMandatoryError, NotAnObjectError,
     RegexMismatchError, UnauthorizedValueError, UnknownParamError,
     ValueOutOfRangeError)
 
 __all__ = [
     "JsonFlexConfig",
     "ConfigError", "ConfigErrorGroup", "BadJsonError", "BadNameError", "BadSequenceSizeError",
-    "BadValueTypeError", "MissingMandatoryError", "NotAnObjectError",
+    "BadValueTypeError", "CaseMismatchError", "MissingMandatoryError", "NotAnObjectError",
     "RegexMismatchError", "UnauthorizedValueError", "ValueOutOfRangeError",
     "MetadataError", "UnknownParamError",
 ]
