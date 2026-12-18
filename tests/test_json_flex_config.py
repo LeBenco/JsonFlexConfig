@@ -8,6 +8,7 @@ import json
 import math
 import os
 import sys
+import types
 
 import pytest
 
@@ -23,22 +24,11 @@ LABEL = "Name of the library"
 
 
 
-def numbers_checked_apart(param, value, param_path):
-    """A rule of its own: it takes a number where the other rules ask for a
-    text, and refuses a negative one."""
-    if not isinstance(value, int):
-        return False
-    if value < 0:
-        raise ValueOutOfRangeError(param, value, 0, param_path)
-    return True
-
-
 METADATA = {
     "name": {"type": str, "mandatory": True, "min_size": 2, "max_size": 10, "label": LABEL},
     "language": {"type": str, "default": DEFAULT_LANGUAGE, "values": ["en", "fr"]},
     "code": {"type": str, "regex": r"^[A-Z]{3}$"},
     "digits": {"type": str, "regex": r"\d+"},
-    "reference": {"type": str, "regex": r"^[A-Z]{3}$", "check": numbers_checked_apart},
     "nickname": {"type": str, "forbidden_values": ["admin"]},
     "columns": {"type": int, "min": 1, "max": 12, "default": DEFAULT_COLUMNS},
     "ratio": {"type": float, "min": 0, "max": 1},
@@ -209,29 +199,6 @@ def test_quotes_once_the_name_and_the_value_it_refuses(values, error):
     assert f'"{value}"' in message
 
 
-# --- A parameter that has a rule of its own ---
-
-
-def test_accepts_a_value_the_rule_of_its_parameter_checked_itself():
-    """The other rules would refuse it: they are not applied to a value the
-    rule of the parameter took charge of."""
-    assert loaded(reference=12).get_value("reference") == 12
-
-
-def test_refuses_a_value_the_rule_of_its_parameter_refuses():
-    with pytest.raises(ValueOutOfRangeError):
-        JsonFlexConfig(METADATA).load_config(configuration(reference=-1))
-
-
-@pytest.mark.parametrize("reference, error", [("abc", RegexMismatchError),
-                                              (1.5, BadValueTypeError)])
-def test_applies_the_other_rules_to_a_value_the_rule_of_its_parameter_leaves_to_them(
-        reference, error):
-    JsonFlexConfig(METADATA).load_config(configuration(reference="ABC"))
-    with pytest.raises(error):
-        JsonFlexConfig(METADATA).load_config(configuration(reference=reference))
-
-
 # --- Reading values ---
 
 
@@ -250,10 +217,33 @@ def test_returns_nothing_for_a_parameter_left_out_that_has_no_default_value():
     assert loaded().get_value("code") is None
 
 
-def test_returns_a_list_as_a_tuple():
-    """What is read cannot be changed in place: a value is changed by
-    `set_value`, which checks it."""
-    assert loaded(folders=["a", "b"]).get_value("folders") == ("a", "b")
+def test_returns_a_list_as_a_list_that_can_be_given_back():
+    """
+    Given a configuration that holds a list
+    When the list is read, then given back as it was read
+    Then it is read as a list, and taken back: what is read is what can be
+    given. It was read as a tuple, which no parameter takes, and only at
+    the first level: the lists a list holds were read as lists.
+    """
+    config = loaded(folders=["a", "b"], notes=[[1], [2]])
+
+    folders, notes = config.get_value("folders"), config.get_value("notes")
+    config.set_value("folders", folders)
+    config.set_value("notes", notes)
+
+    assert type(folders) is list and type(notes) is list and type(notes[0]) is list
+    assert config.get_value("folders") == ["a", "b"]
+    assert config.get_value("notes") == [[1], [2]]
+
+
+def test_keeps_its_list_when_the_list_it_gave_is_changed():
+    """What is read is a copy: a value is changed by `set_value`, which
+    checks it."""
+    config = loaded(folders=["a", "b"])
+
+    config.get_value("folders").append(3)
+
+    assert config.get_value("folders") == ["a", "b"]
 
 
 def test_keeps_its_views_when_a_view_it_gave_is_changed():
@@ -261,7 +251,7 @@ def test_keeps_its_views_when_a_view_it_gave_is_changed():
     Given a configuration that holds a view
     When the view it gave is changed in place, or the window it gave
     Then the configuration still holds what it held: a value is changed
-    only by `set_value`, which checks it. The items of the tuple were
+    only by `set_value`, which checks it. The items of what was read were
     the dicts of the configuration, which changed with them unchecked.
     """
     config = loaded(views=[VIEW], window={"width": 800})
@@ -269,7 +259,7 @@ def test_keeps_its_views_when_a_view_it_gave_is_changed():
     config.get_value("views")[0]["kind"] = "anything"
     config.get_value("window")["width"] = 1
 
-    assert config.get_value("views") == (VIEW,)
+    assert config.get_value("views") == [VIEW]
     assert config.get_value("window") == {"width": 800}
 
 
@@ -286,7 +276,7 @@ def test_keeps_the_views_it_was_given_when_they_are_changed_afterwards():
 
     views[0]["kind"] = "anything"
 
-    assert config.get_value("views") == (VIEW,)
+    assert config.get_value("views") == [VIEW]
 
 
 def test_returns_the_label_of_a_parameter():
@@ -378,8 +368,7 @@ def test_changes_a_value(config_file):
     ("columns", 99, ValueOutOfRangeError),
     ("columns", "8", BadValueTypeError),
     ("language", "de", UnauthorizedValueError),
-    ("name", None, BadValueTypeError),
-    ("columns", None, BadValueTypeError),
+    ("name", None, MissingMandatoryError),
     ("colour", "blue", UnknownParamError),
 ])
 def test_keeps_the_former_value_when_the_new_one_is_refused(config_file, param, value, error):
@@ -543,7 +532,7 @@ def test_takes_whole_numbers_for_the_decimals_of_a_list():
     config.load_text('{"weights": [1, 0.5]}')
 
     weights = config.get_value("weights")
-    assert weights == (1.0, 0.5) and type(weights[0]) is float
+    assert weights == [1.0, 0.5] and type(weights[0]) is float
 
 
 def test_keeps_its_values_when_the_configuration_it_gave_is_changed():
@@ -657,15 +646,6 @@ def test_refuses_null_wherever_a_value_is_expected(values):
     """
     with pytest.raises(BadValueTypeError, match="null"):
         loaded(**values)
-
-
-def test_gives_no_null_to_the_rule_of_its_own_of_a_parameter():
-    """A rule of its own stands for the rules of the metadata, not for this
-    one: it is written for values, and never receives null."""
-    metadata = {"any": {"type": str, "check": lambda param, value, path: True}}
-
-    with pytest.raises(BadValueTypeError):
-        JsonFlexConfig(metadata).load_config({"any": None})
 
 
 def test_reads_the_default_value_of_a_parameter_that_was_unset():
@@ -788,7 +768,7 @@ def test_keeps_its_default_values_when_the_metadata_are_changed_afterwards():
 
     metadata["folders"]["default"].append("b")
 
-    assert config.get_value("folders") == ("a",)
+    assert config.get_value("folders") == ["a"]
 
 
 @pytest.mark.parametrize("rules", [
@@ -802,7 +782,8 @@ def test_keeps_its_default_values_when_the_metadata_are_changed_afterwards():
     pytest.param({"type": str, "mandatory": "yes"}, id="mandatory_that_is_not_a_boolean"),
     pytest.param({"type": str, "mandatory": True, "default": "en"}, id="mandatory_with_a_default"),
     pytest.param({"type": str, "default": None}, id="default_that_is_null"),
-    pytest.param({"type": str, "check": "numbers"}, id="check_that_cannot_be_called"),
+    pytest.param({"type": str, "check": print},
+                 id="rule_of_its_own_the_library_no_longer_has"),
     pytest.param({"type": str, "values": "en"}, id="values_that_are_not_a_list"),
     pytest.param({"type": str, "values": ["en", 3]}, id="value_of_another_type"),
     pytest.param({"type": str, "forbidden_values": [None]}, id="forbidden_value_of_another_type"),
@@ -827,7 +808,6 @@ def test_keeps_its_default_values_when_the_metadata_are_changed_afterwards():
     pytest.param({"type": bool, "max": 1}, id="bound_for_a_boolean"),
     pytest.param({"type": dict, "size": 2}, id="size_for_a_dictionary"),
     pytest.param({"type": str, "items": str}, id="items_for_a_text"),
-    pytest.param({"type": dict, "items": int}, id="items_for_a_dictionary"),
     pytest.param({"type": list, "params": {"rows": {"type": int}}}, id="params_for_a_list"),
     pytest.param({"type": list, "content": str}, id="former_name_of_items"),
     pytest.param({"type": list, "items": "str"}, id="items_of_a_type_given_by_its_name"),
@@ -910,15 +890,13 @@ def test_accepts_rules_that_are_unusual_and_right(rules, value):
 @pytest.mark.parametrize("values, param, context", [
     ({"columns": 99}, "columns", ""),
     ({"colour": "blue"}, "colour", ""),
-    ({"folders": ["a", 3]}, "folders", ""),
+    ({"folders": ["a", 3]}, "folders[1]", ""),
     ({"window": {"width": 50}}, "width", "window"),
     ({"views": [VIEW, {"name": "Seen"}]}, "kind", "views[1]"),
-    ({"reference": -1}, "reference", ""),
 ])
 def test_tells_which_parameter_an_error_is_about_and_what_holds_it(values, param, context):
     """
-    Given a configuration that breaks a rule, at any depth, or that the
-    rule of its own of a parameter refuses
+    Given a configuration that breaks a rule, at any depth
     When the error is caught
     Then it tells the parameter and what holds it apart from its message:
     a screen of settings shows the field that is wrong. It had the message
@@ -1169,3 +1147,679 @@ def test_keeps_the_rights_of_the_file_it_saves_to(config_file):
     config.save()
 
     assert config_file.stat().st_mode & 0o777 == 0o640
+
+
+# --- What the errors say, word for word: an application shows them to its user ---
+
+
+@pytest.mark.parametrize("config, words", [
+    ({}, 'Parameter error: missing mandatory "name"'),
+    (configuration(colour="blue"), 'Parameter error: unknown name "colour"'),
+    (configuration(window={}), 'Parameter error: missing mandatory "width" in "window"'),
+    (configuration(window={"width": 100, "height": 1}),
+     'Parameter error: unknown name "height" in "window"'),
+    (configuration(views=[{"name": "Seen"}]),
+     'Parameter error: missing mandatory "kind" in "views[0]"'),
+    (configuration(columns="6"), 'Type error on "columns": wrong value ("6", expecting int)'),
+    (configuration(code=None), 'Type error on "code": wrong value (null, expecting str)'),
+    (configuration(window={"width": "wide"}),
+     'Type error on "width" in "window": wrong value ("wide", expecting int)'),
+    (configuration(columns=0),
+     'Value error on "columns": wrong value ("0", expecting greater or equal to 1)'),
+    (configuration(columns=13),
+     'Value error on "columns": wrong value ("13", expecting lower or equal to 12)'),
+    (configuration(window={"width": 50}),
+     'Value error on "width" in "window": wrong value ("50", expecting greater or equal to 100)'),
+    (configuration(language="de"),
+     'Value error on "language": wrong value ("de", expecting one of [\'en\', \'fr\'])'),
+    (configuration(views=[{"name": "Seen", "kind": "list"}]),
+     'Value error on "kind" in "views[0]": wrong value ("list", expecting one of '
+     "('smart', 'playlist'))"),
+    (configuration(nickname="admin"),
+     'Value error on "nickname": "admin" in list of forbidden values'),
+    (configuration(name="a"), 'Size error on "name": 1 below min size of 2'),
+    (configuration(name="eleven char"), 'Size error on "name": 11 over max size of 10'),
+    (configuration(color=[1, 2]), 'Size error on "color": 2 not equal to 3'),
+    (configuration(code="abc"), 'RegEx error on "code": does not match ^[A-Z]{3}$'),
+])
+def test_tells_each_error_in_its_words(config, words):
+    with pytest.raises(ConfigError) as refusal:
+        JsonFlexConfig(METADATA).load_config(config)
+
+    assert str(refusal.value) == words
+
+
+def test_tells_what_holds_a_text_that_does_not_match_its_pattern():
+    metadata = {"window": {"type": dict, "params": {"code": {"type": str, "regex": "[A-Z]+"}}}}
+
+    with pytest.raises(RegexMismatchError) as refusal:
+        JsonFlexConfig(metadata).load_config({"window": {"code": "abc"}})
+
+    assert str(refusal.value) == 'RegEx error on "code" in "window": does not match [A-Z]+'
+
+
+def test_cuts_short_a_long_configuration_that_is_not_an_object():
+    with pytest.raises(NotAnObjectError) as refusal:
+        JsonFlexConfig(METADATA).load_text(json.dumps(list(range(100))))
+
+    message = str(refusal.value)
+    assert "[0, 1, 2" in message and "..." in message
+    assert "99" not in message
+
+
+# --- Each rule, for every type it is for ---
+
+
+@pytest.mark.parametrize("rules, followed, broken", [
+    ({"type": int, "values": [1, 2]}, 2, 3),
+    ({"type": int, "values": (1, 2)}, 2, 3),
+    ({"type": int, "values": {1, 2}}, 2, 3),
+    ({"type": int, "values": frozenset({1, 2})}, 2, 3),
+    ({"type": int, "values": {1: "One", 2: "Two"}}, 2, 3),
+    ({"type": str, "values": {"en": "English"}}, "en", "English"),
+    ({"type": float, "values": [0.5, 1]}, 1, 0.25),
+    ({"type": bool, "values": [True]}, True, False),
+    ({"type": list, "values": [[1, 2], []]}, [], [1]),
+    ({"type": list, "values": [[1, 2], []]}, [1, 2], [2, 1]),
+    ({"type": list, "values": [[1, 2]]}, [1, 2], [1, "2"]),
+    ({"type": list, "values": [[1, [2]]]}, [1, [2]], [1, {"2": 2}]),
+    ({"type": dict, "values": [{"a": [1]}]}, {"a": [1]}, {"a": "1"}),
+    ({"type": dict, "values": [{"a": 1}]}, {"a": 1}, {"b": 1}),
+    ({"type": dict, "values": [{"a": 1, "b": [2]}]}, {"b": [2], "a": 1}, {"a": 1}),
+    ({"type": str, "values": []}, None, "any"),
+    ({"type": int, "forbidden_values": [0]}, 1, 0),
+    ({"type": float, "forbidden_values": [0]}, 0.5, 0),
+    ({"type": bool, "forbidden_values": [False]}, True, False),
+    ({"type": str, "forbidden_values": ("", " ")}, "a", " "),
+    ({"type": list, "forbidden_values": [[]]}, [1], []),
+    ({"type": dict, "forbidden_values": [{}]}, {"a": 1}, {}),
+    ({"type": int, "min": 3}, 3, 2),
+    ({"type": int, "max": 3}, 3, 4),
+    ({"type": int, "min": 3, "max": 3}, 3, 4),
+    ({"type": float, "min": 0.5}, 0.5, 0.25),
+    ({"type": float, "max": 1}, 1, 1.5),
+    ({"type": float, "min": -math.inf, "max": 0}, -1e300, 1e-300),
+    ({"type": str, "size": 2}, "ab", "abc"),
+    ({"type": str, "size": 0}, "", "a"),
+    ({"type": str, "min_size": 1}, "a", ""),
+    ({"type": str, "max_size": 0}, "", "a"),
+    ({"type": list, "size": 0}, [], [1]),
+    ({"type": list, "min_size": 1}, [None], []),
+    ({"type": list, "max_size": 1}, [], [1, 2]),
+    ({"type": str, "regex": ""}, "", "a"),
+    ({"type": str, "regex": "a|ab"}, "ab", "abc"),
+    ({"type": str, "regex": "(?i)[a-z]+"}, "Ab", "a1"),
+    ({"type": str, "regex": "a.b"}, "a b", "a\nb"),
+])
+def test_applies_each_rule_to_every_type_it_is_for(rules, followed, broken):
+    """Each rule with a value that follows it and one that breaks it, at
+    its limit where it has one. A value that is refused leaves the
+    configuration as it was."""
+    config = JsonFlexConfig({"param": rules})
+    held = {} if followed is None else {"param": followed}
+    config.load_config(held)
+
+    with pytest.raises(ConfigError):
+        config.set_value("param", broken)
+
+    assert config.get_config() == held
+
+
+# --- Weak cases found when the tests were taken stock of, for version 1.1 ---
+
+
+@pytest.mark.parametrize("metadata, written", [
+    ({"ratio": {"type": float}}, '{"ratio": 1%s}' % ("0" * 400)),
+    ({"ratios": {"type": list, "items": float}}, '{"ratios": [0.5, 1%s]}' % ("0" * 400)),
+    ({"window": {"type": dict, "params": {"zoom": {"type": float, "max": 4}}}},
+     '{"window": {"zoom": 1%s}}' % ("0" * 400)),
+])
+def test_refuses_a_whole_number_too_large_to_stand_for_a_decimal(metadata, written):
+    """
+    Given a file where a decimal setting is written as a whole number that
+    no decimal of Python holds
+    When it is loaded
+    Then it is refused as a value that is not a decimal. It failed on an
+    `OverflowError`, which is no error of the configuration: nothing told
+    the file nor the setting.
+    """
+    with pytest.raises(BadValueTypeError, match="expecting float"):
+        JsonFlexConfig(metadata).load_text(written)
+
+
+@pytest.mark.parametrize("rules, value", [
+    ({"type": list, "values": [[1, 2]]}, [True, 2]),
+    ({"type": list, "values": [[0, "a"]]}, [False, "a"]),
+    ({"type": list, "values": [[True]]}, [1]),
+    ({"type": list, "values": [[[1]]]}, [[True]]),
+    ({"type": list, "values": [[1.0]]}, [True]),
+    ({"type": dict, "values": [{"a": 1}]}, {"a": True}),
+    ({"type": dict, "values": [{"a": {"b": [0]}}]}, {"a": {"b": [False]}}),
+])
+def test_takes_no_boolean_for_a_number_in_a_value_that_is_allowed(rules, value):
+    """
+    Given a list or a dictionary that may only be one of a few
+    When it holds a boolean where an allowed one holds 1 or 0, or the
+    other way round
+    Then it is refused: a boolean is not a number, in what a value holds
+    as in the value. Python finds `True` equal to 1, and the value passed.
+    """
+    with pytest.raises(UnauthorizedValueError):
+        JsonFlexConfig({"param": rules}).load_config({"param": value})
+
+
+@pytest.mark.parametrize("rules, value", [
+    ({"type": list, "forbidden_values": [[1, 2]]}, [True, 2]),
+    ({"type": dict, "forbidden_values": [{"a": 1}]}, {"a": True}),
+    ({"type": dict, "forbidden_values": [{"a": [False]}]}, {"a": [0]}),
+])
+def test_takes_no_boolean_for_a_number_in_a_value_that_is_forbidden(rules, value):
+    JsonFlexConfig({"param": rules}).load_config({"param": value})
+
+
+@pytest.mark.parametrize("rules, value", [
+    ({"type": list, "values": [[1, 2]]}, [1.0, 2]),
+    ({"type": list, "values": [[0.5, [1.0]]]}, [0.5, [1]]),
+    ({"type": dict, "values": [{"a": 1}]}, {"a": 1.0}),
+])
+def test_takes_a_whole_number_for_the_decimal_it_stands_for_in_a_value_that_is_allowed(
+        rules, value):
+    """A file tells a number, whole or decimal: the two are the same
+    number in what a value holds, as they are in the value."""
+    JsonFlexConfig({"param": rules}).load_config({"param": value})
+
+
+@pytest.mark.parametrize("rules", [
+    {"type": list, "values": [[1]], "forbidden_values": [[1.0]]},
+    {"type": dict, "values": [{"a": [1]}], "forbidden_values": [{"a": [1]}]},
+])
+def test_refuses_a_list_or_a_dictionary_both_allowed_and_forbidden(rules):
+    with pytest.raises(MetadataError):
+        JsonFlexConfig({"param": rules})
+
+
+def test_accepts_a_list_allowed_that_differs_by_a_boolean_from_a_forbidden_one():
+    JsonFlexConfig({"param": {"type": list, "values": [[1]], "forbidden_values": [[True]]}})
+
+
+def test_names_the_file_that_is_not_written_in_utf_8(tmp_path):
+    """
+    Given a settings file saved in another encoding than UTF-8, by an old
+    editor
+    When it is loaded
+    Then the error is one of the configuration, and names the file. It
+    failed on a `UnicodeDecodeError`, which named no file.
+    """
+    path = tmp_path / "config.json"
+    path.write_bytes('{"name": "é"}'.encode("latin-1"))
+
+    with pytest.raises(BadJsonError, match="config.json"):
+        JsonFlexConfig(METADATA).load_file(path)
+
+
+@pytest.mark.parametrize("depth", [100, 300, 500, 700, 900, 1500])
+def test_tells_values_held_too_deep_as_an_error_of_the_configuration(depth):
+    """
+    Given a text whose lists hold one another, deeper and deeper
+    When it is loaded
+    Then it is either loaded, and can be read, or refused as a text that
+    is not JSON. Between the depth Python follows when it copies and the
+    one its JSON reader follows, it failed on a `RecursionError`.
+    """
+    written = '{"name": "library", "notes": ' + "[" * depth + "]" * depth + "}"
+    config = JsonFlexConfig(METADATA)
+
+    try:
+        config.load_text(written)
+    except ConfigError as error:
+        assert isinstance(error, BadJsonError)
+    else:
+        assert config.get_config()["name"] == NAME
+        assert len(config.get_value("notes")) == 1
+
+
+def test_tells_which_values_are_allowed_when_none_is():
+    """An empty list of allowed values was told as a list of forbidden
+    ones."""
+    config = JsonFlexConfig({"theme": {"type": str, "values": []}})
+
+    with pytest.raises(UnauthorizedValueError) as refusal:
+        config.load_config({"theme": "night"})
+
+    assert str(refusal.value) == (
+        'Value error on "theme": wrong value ("night", expecting one of [])')
+
+
+@pytest.mark.parametrize("given", [
+    {1, 2}, types.MappingProxyType({"name": NAME}), object(), ("name", NAME), NAME, 3, None,
+], ids=["set", "mapping_that_is_no_dict", "object", "tuple", "text", "number", "nothing"])
+def test_refuses_plainly_what_is_given_for_a_configuration_and_is_no_dictionary(given):
+    """What is given may be anything: what JSON does not hold failed on a
+    `TypeError` while the error was being written, or while it was copied."""
+    config = loaded()
+
+    with pytest.raises(NotAnObjectError, match="JSON object"):
+        config.load_config(given)
+
+    assert config.get_config() == configuration()
+
+
+@pytest.mark.parametrize("values, shown", [
+    ({"columns": "four\nfive"}, "four\\nfive"),
+    ({"language": "en\r\n"}, "en\\r\\n"),
+    ({"nickname\u2028": "guest"}, "nickname\\u2028"),
+    ({"window": {"width": 100, "depth\x0b": 1}}, "depth\\x0b"),
+    ({"folders": ["a\x85b", 3]}, "folders"),
+    ({"views": [{"name": "All", "kind": "first\x1cline"}]}, "first\\x1cline"),
+])
+def test_tells_each_error_on_one_line_whatever_the_configuration_holds(values, shown):
+    """
+    Given a configuration where a value, or a name, holds a line break
+    When it is refused, with other errors
+    Then each error keeps to its line: the break is told as it is written
+    in a text. The errors of a configuration are told one per line, and a
+    value that broke the line made two errors of one.
+    """
+    with pytest.raises(ConfigErrorGroup) as refusal:
+        loaded(colour="blue", **values)
+
+    message = str(refusal.value)
+    assert message.splitlines() == [str(error) for error in refusal.value.errors]
+    assert len(refusal.value.errors) == 2
+    assert shown in message
+
+
+def test_keeps_its_default_values_when_what_it_gave_is_changed():
+    """A default value is read as a copy, down to what it holds: changed
+    in place, it was the default of the next reading."""
+    config = JsonFlexConfig({"window": {"type": dict, "default": {"size": [1]}},
+                             "rows": {"type": list, "default": [[1]]}})
+    config.load_config({})
+
+    config.get_value("window")["size"].append(2)
+    config.get_value("rows")[0].append(2)
+
+    assert config.get_value("window") == {"size": [1]}
+    assert config.get_value("rows") == [[1]]
+
+
+# --- What is written is read back as it was given: JSON, and nothing else ---
+
+
+# Parameters whose rules look at nothing of what they hold
+UNCHECKED = {
+    "list": {"type": list},
+    "dict": {"type": dict},
+    "count": {"type": int},
+    "level": {"type": int, "max": 9},
+}
+TOO_LONG_TO_WRITE = 10 ** 5000
+
+
+@pytest.mark.parametrize("param, value", [
+    ("list", [{1, 2}]), ("list", [frozenset()]), ("list", [object()]), ("list", [b"ab"]),
+    ("list", [bytearray(b"ab")]), ("list", [1j]), ("list", [range(3)]), ("list", [json]),
+    ("list", [(1, 2)]), ("list", [[1, [2, (3,)]]]), ("list", [{"a": (1,)}]),
+    ("list", [{1: "a"}]), ("list", [{1.5: "a"}]), ("list", [{True: "a"}]),
+    ("list", [{None: "a"}]), ("list", [{("a", "b"): 1}]), ("list", [[{"a": {2: 1}}]]),
+    ("list", [types.MappingProxyType({})]), ("list", [type("Text", (str,), {})("a")]),
+    ("list", [type("Whole", (int,), {})(1)]), ("list", [type("Rows", (list,), {})()]),
+    ("list", [type("Keys", (dict,), {})()]),
+    ("dict", {"a": {1, 2}}), ("dict", {"a": (1, 2)}), ("dict", {1: "a"}), ("dict", {None: 1}),
+    ("dict", {"a": {"b": [object()]}}), ("dict", {"a": {2: 1}}),
+    pytest.param("list", [TOO_LONG_TO_WRITE], id="too_long_in_a_list"),
+    pytest.param("dict", {"a": TOO_LONG_TO_WRITE}, id="too_long_in_a_dictionary"),
+    pytest.param("count", TOO_LONG_TO_WRITE, id="too_long"),
+    pytest.param("count", -TOO_LONG_TO_WRITE, id="too_long_and_negative"),
+    pytest.param("level", TOO_LONG_TO_WRITE, id="too_long_over_a_bound"),
+    pytest.param("level", -TOO_LONG_TO_WRITE, id="too_long_under_a_bound"),
+])
+def test_refuses_what_a_json_file_does_not_hold(param, value):
+    """
+    Given a value that was not read from JSON, where the rules of its
+    parameter look at nothing: what a list or a dictionary without rules
+    holds
+    When it holds what JSON does not (a set, a tuple, bytes, an object, a
+    key that is no text, a whole number longer than Python writes)
+    Then it is refused. It was kept, and either could not be saved, or was
+    read back from the file as another value than the one given.
+    """
+    config = JsonFlexConfig(UNCHECKED)
+    config.load_config({"list": [1], "dict": {"a": 1}})
+    held = repr(config.get_config())
+
+    with pytest.raises(ConfigError):
+        config.set_value(param, value)
+    with pytest.raises(ConfigError):
+        JsonFlexConfig(UNCHECKED).load_config({param: value})
+
+    assert repr(config.get_config()) == held
+
+
+@pytest.mark.parametrize("param, value, words", [
+    ("list", [1, {2}], 'Type error on "list": wrong value ("{2}", expecting a value of JSON)'),
+    ("dict", {"a": {1: 2}},
+     'Type error on "dict": wrong value ("1", expecting a text for every key)'),
+    pytest.param(
+        "count", TOO_LONG_TO_WRITE,
+        'Type error on "count": wrong value ("a whole number too long to be told", expecting '
+        "a whole number Python can write)", id="too_long"),
+    pytest.param(
+        "level", TOO_LONG_TO_WRITE,
+        'Value error on "level": wrong value ("a whole number too long to be told", expecting '
+        "lower or equal to 9)", id="too_long_over_a_bound"),
+])
+def test_tells_what_is_not_json_in_the_words_of_the_other_errors(param, value, words):
+    with pytest.raises(ConfigError) as refusal:
+        JsonFlexConfig(UNCHECKED).load_config({param: value})
+
+    assert str(refusal.value) == words
+    assert (refusal.value.param, refusal.value.context) == (param, "")
+
+
+JSON_WHERE_NOTHING_IS_CHECKED = {
+    "list": [None, True, 0, -1.5, "", "é", [], {}, [None, [None]], {"": None, "a": [1, {"b": 2.0}]},
+             10 ** 30, 1e300, -0.0],
+    "dict": {"": None, "nothing": None, "a": {"b": {"c": [None, False]}}, "é": 1.0},
+}
+
+
+def test_keeps_every_value_of_json_where_nothing_is_checked(tmp_path):
+    """
+    Given a list and a dictionary without rules, which hold every kind of
+    value JSON has, null among them: in a list whose places have a meaning,
+    null tells a place that is given no value
+    When they are loaded, saved, and loaded again
+    Then they are read back as they were given, types included.
+    """
+    path = tmp_path / "config.json"
+    config = JsonFlexConfig(UNCHECKED)
+
+    config.load_config(JSON_WHERE_NOTHING_IS_CHECKED)
+    config.save(path)
+    again = JsonFlexConfig(UNCHECKED)
+    again.load_file(path)
+
+    assert repr(again.get_config()) == repr(JSON_WHERE_NOTHING_IS_CHECKED)
+    assert repr(config.get_config()) == repr(JSON_WHERE_NOTHING_IS_CHECKED)
+
+
+# --- A file is read in one way only ---
+
+
+@pytest.mark.parametrize("written, key", [
+    ('{"name": "first", "name": "library"}', "name"),
+    ('{"name": "library", "columns": 4, "name": "library"}', "name"),
+    ('{"name": "library", "window": {"width": 100, "width": 200}}', "width"),
+    ('{"name": "library", "views": [{"name": "a", "kind": "smart", "kind": "playlist"}]}',
+     "kind"),
+    ('{"name": "library", "notes": [[{"a": 1, "b": 2, "a": 1}]]}', "a"),
+    ('{"name": "library", "notes": [{"a": 1, "\\u0061": 2}]}', "a"),
+    ('{"name": "library", "colour": 1, "colour": 2}', "colour"),
+    ('{"name": "library", "notes": [{"": 1, "": 2}]}', ""),
+])
+def test_refuses_a_text_where_a_key_is_written_twice(written, key):
+    """
+    Given a file written by hand where the same setting is written twice,
+    at any depth, with the same value or not
+    When it is loaded
+    Then it is refused, and the key is told: nothing says which of the two
+    values was meant. The last one was taken, without a word.
+    """
+    config = loaded()
+
+    with pytest.raises(BadJsonError) as refusal:
+        config.load_text(written)
+
+    assert f'"{key}" is written twice' in str(refusal.value)
+    assert config.get_config() == configuration()
+
+
+def test_names_the_file_where_a_key_is_written_twice(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text('{"name": "library", "columns": 4, "columns": 6}', encoding="utf-8")
+
+    with pytest.raises(BadJsonError, match="config.json.*columns"):
+        JsonFlexConfig(METADATA).load_file(path)
+
+
+def test_accepts_the_same_key_in_two_dictionaries():
+    config = loaded(views=[VIEW, VIEW], window={"width": 100, "title": "width"},
+                    notes=[{"name": 1}, {"name": 2}, {"notes": {"notes": 3}}])
+
+    assert config.get_value("views") == [VIEW, VIEW]
+
+
+# --- Found by a second reading of version 1.1 ---
+
+
+def test_refuses_rules_that_hold_themselves():
+    """
+    Given rules that hold themselves, as those of a tree written by giving
+    a dictionary to itself
+    When the configuration is built
+    Then the error is one of the metadata: the rules are read once, down to
+    their end. It failed on a `RecursionError`.
+    """
+    items = {"type": list}
+    items["items"] = items
+    params = {"type": dict, "params": {}}
+    params["params"]["inside"] = params
+    cases = {"cases": {"leaf": {"type": int}, "branch": {"type": list}}}
+    cases["cases"]["branch"]["items"] = cases
+
+    for rules in (items, params, cases):
+        with pytest.raises(MetadataError, match="hold themselves"):
+            JsonFlexConfig({"tree": rules})
+
+
+def held_in_itself(kind):
+    """A list, or a dictionary, that holds itself: what no file holds."""
+    if kind is list:
+        value = [1]
+        value.append(value)
+    else:
+        value = {"a": 1}
+        value["itself"] = value
+    return value
+
+
+@pytest.mark.parametrize("param, kind", [("list", list), ("list", dict), ("dict", dict)])
+def test_refuses_a_value_that_holds_itself(param, kind):
+    """
+    Given a list or a dictionary that holds itself, which a program can
+    make and no file can hold
+    When it is given as a value, or in a configuration
+    Then it is refused as an error of the configuration, which is kept as
+    it was: it failed on a `RecursionError`.
+    """
+    config = JsonFlexConfig(UNCHECKED)
+    config.load_config({"list": [1], "dict": {"a": 1}})
+    held = repr(config.get_config())
+    value = held_in_itself(kind)
+    if param == "list" and kind is dict:
+        value = [value]
+
+    with pytest.raises(ConfigError) as given_alone:
+        config.set_value(param, value)
+    with pytest.raises(ConfigError) as given_in_a_configuration:
+        config.load_config({param: value})
+
+    assert given_alone.value.param == param
+    assert "too deep" in str(given_alone.value)
+    assert "too deep" in str(given_in_a_configuration.value)
+    assert repr(config.get_config()) == held
+
+
+def test_refuses_a_default_value_that_holds_itself():
+    with pytest.raises(MetadataError, match="(?s)Wrong default value.*too deep"):
+        JsonFlexConfig({"rows": {"type": list, "default": held_in_itself(list)}})
+
+
+def test_refuses_a_default_value_that_is_not_json():
+    for default in ([{1, 2}], [json], [(1, 2)], [{1: "a"}]):
+        with pytest.raises(MetadataError, match="Wrong default value"):
+            JsonFlexConfig({"rows": {"type": list, "default": default}})
+
+
+def test_takes_a_dictionary_of_another_kind_for_a_configuration_and_keeps_a_plain_one():
+    """What is given for a configuration is any dictionary of Python, as
+    before: the one kept is plain, and not the one given."""
+    import collections
+
+    given = collections.OrderedDict(name=NAME, notes=[1])
+    config = JsonFlexConfig(METADATA)
+
+    config.load_config(given)
+    given["notes"].append(2)
+
+    assert type(config.get_config()) is dict
+    assert config.get_config() == configuration(notes=[1])
+
+
+# --- A text that cannot be written ---
+
+
+HALF_A_CHARACTER = "\ud83d"
+
+
+@pytest.mark.parametrize("written", [
+    '{"name": "library", "nickname": "\\ud83d"}',
+    '{"name": "lib\\ud83drary"}',
+    '{"name": "library", "notes": ["a", ["\\udc00"]]}',
+    '{"name": "library", "notes": [{"\\ud83d": 1}]}',
+    '{"name": "library", "folders": ["\\ud83d"]}',
+    '{"name": "library", "window": {"width": 100, "title": "\\ud83d"}}',
+])
+def test_refuses_a_text_that_holds_half_a_character(written):
+    """
+    Given a file where a character written as two codes, an emoji for
+    one, was cut in two: half of it is left
+    When it is loaded
+    Then it is refused, as an error of the configuration that keeps to
+    its line and can itself be written. Python reads half a character and
+    cannot write it: the file was loaded, and could never be saved again.
+    """
+    config = loaded()
+
+    with pytest.raises(ConfigError) as refusal:
+        config.load_text(written)
+
+    message = str(refusal.value)
+    assert message.encode("utf-8") and len(message.splitlines()) == 1
+    assert "\\ud83d" in message or "\\udc00" in message
+    assert config.get_config() == configuration()
+
+
+@pytest.mark.parametrize("param, value", [
+    ("code", HALF_A_CHARACTER), ("notes", [HALF_A_CHARACTER]),
+    ("notes", [{HALF_A_CHARACTER: 1}]), ("notes", [{"a": [HALF_A_CHARACTER * 2]}]),
+])
+def test_refuses_to_be_given_a_text_that_holds_half_a_character(param, value):
+    config = loaded()
+
+    with pytest.raises(ConfigError):
+        config.set_value(param, value)
+
+    assert config.get_config() == configuration()
+
+
+def test_tells_in_a_text_that_can_be_written_a_name_that_holds_half_a_character():
+    with pytest.raises(BadNameError) as refusal:
+        JsonFlexConfig(METADATA).load_config(configuration(**{"colo" + HALF_A_CHARACTER: 1}))
+
+    assert str(refusal.value) == 'Parameter error: unknown name "colo\\ud83d"'
+
+
+def test_keeps_a_whole_character_written_as_two_codes(tmp_path):
+    """Both halves make the character: it is read, saved as it is, and
+    read back."""
+    path = tmp_path / "config.json"
+    config = JsonFlexConfig(METADATA)
+    config.load_text('{"name": "library", "notes": ["\\ud83d\\ude00"]}')
+
+    config.save(path)
+    again = JsonFlexConfig(METADATA)
+    again.load_file(path)
+
+    assert again.get_value("notes") == ["\U0001f600"]
+
+
+# --- What is read is taken back ---
+
+
+def test_takes_back_what_it_gave_for_a_parameter_that_has_no_value():
+    """
+    Given a parameter that has no value and no default one, which is read
+    as `None`
+    When what was read is given back
+    Then it is taken, and the parameter stays without a value: whatever is
+    read can be given back. `None` was refused as a value of no type.
+    """
+    config = loaded(columns=4)
+
+    config.set_value("code", config.get_value("code"))
+
+    assert config.get_value("code") is None
+    assert config.get_config() == configuration(columns=4)
+
+
+def test_leaves_without_a_value_a_parameter_that_is_given_none():
+    """`None` is no value when it is given as when it is read: the
+    parameter is left out, and its default value is read if it has one."""
+    config = loaded(columns=4, code="ABC")
+
+    config.set_value("code", None)
+    config.set_value("columns", None)
+
+    assert config.get_value("code") is None
+    assert config.get_value("columns") == DEFAULT_COLUMNS
+    assert config.get_config() == configuration()
+
+
+def test_gives_back_its_value_to_a_parameter_given_none_when_changes_are_discarded():
+    config = loaded(code="ABC")
+
+    config.set_value("code", None)
+    config.discard_changes()
+
+    assert config.get_value("code") == "ABC"
+
+
+def test_refuses_none_for_a_mandatory_parameter_and_inside_a_value():
+    """A mandatory parameter is not left without a value, and `None` is no
+    value inside one that has rules."""
+    config = loaded(window={"width": 100})
+
+    with pytest.raises(MissingMandatoryError):
+        config.set_value("name", None)
+    with pytest.raises(BadValueTypeError):
+        config.set_value("window", {"width": None})
+    with pytest.raises(BadValueTypeError):
+        config.set_value("folders", ["a", None])
+    with pytest.raises(UnknownParamError):
+        config.set_value("colour", None)
+
+    assert config.get_config() == configuration(window={"width": 100})
+
+
+@pytest.mark.parametrize("values", [
+    {}, {"columns": 4, "language": "fr", "folders": ["a"], "color": [1, 2, 3], "ratio": 1,
+         "views": [VIEW], "window": {"width": 100, "title": "Main"}, "notes": [None, [1]],
+         "enabled": False, "code": "ABC"},
+])
+def test_reads_the_same_values_once_each_was_given_back(values):
+    """
+    Given a configuration, some of whose parameters have a value, some a
+    default value, some none
+    When each value read is given back as it was read
+    Then none is refused, and every value is read as before. A default
+    value that was given back is a value of the configuration from then on.
+    """
+    config = loaded(**values)
+    read = {param: config.get_value(param) for param in METADATA}
+
+    for param, value in read.items():
+        config.set_value(param, value)
+
+    assert repr({param: config.get_value(param) for param in METADATA}) == repr(read)
