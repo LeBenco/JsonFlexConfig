@@ -2,13 +2,18 @@
 The rules of the parameters, as the checks of a configuration read them.
 They are made once from the metadata, which are refused if they could not
 be applied as they read.
+
+The same rules describe a value wherever it stands: a parameter, an item
+of a list, a value of a dictionary whose keys are free, a case of a
+parameter. Only what belongs to a name (a default value, being mandatory)
+depends on the place.
 """
 
 import copy
 import dataclasses
 import math
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from typing import Any, NoReturn
 
 from ._errors import MetadataError
@@ -23,8 +28,8 @@ _TYPES = (bool, int, float, str, list, dict)
 _RULE_TYPES: dict[str, tuple[type, ...] | None] = {
     "type": None, "mandatory": None, "default": None, "label": None,
     "custom": None,
-    "check": None, "values": None, "forbidden_values": None,
-    "items": (list,), "params": (dict,),
+    "values": None, "forbidden_values": None,
+    "items": (list, dict), "params": (dict,),
     "size": (str, list), "min_size": (str, list), "max_size": (str, list),
     "regex": (str,),
     "min": (int, float), "max": (int, float),
@@ -32,6 +37,37 @@ _RULE_TYPES: dict[str, tuple[type, ...] | None] = {
 ## The key an application keeps in what it adds to the rules of a parameter
 #  for itself: a dictionary the library does not read
 _CUSTOM = "custom"
+## The key of the cases of a parameter, in place of its type and of the
+#  rules of its type
+_CASES = "cases"
+## What is written beside the cases of a parameter: what belongs to the
+#  parameter whatever case its value follows
+_BESIDE_CASES = ("mandatory", "default", "label", _CUSTOM)
+
+## The places a value is described at: a parameter of the first level, a
+#  parameter inside a dictionary, what a list or a dictionary whose keys are
+#  free holds, a case of one of these
+_FIRST_LEVEL, _NESTED, _ITEM, _CASE = "first level", "nested", "item", "case"
+## Why the rules of a value do not take a rule at a place, by the place then
+#  by the rule
+_NOT_AT = {
+    _FIRST_LEVEL: {},
+    _NESTED: {
+        "default": "has a default value: only a parameter of the first "
+                   "level takes one",
+    },
+    _ITEM: {
+        rule: f'has the rule "{rule}": what a list or a dictionary holds has '
+              "no name, and is neither mandatory nor given a default value"
+        for rule in ("mandatory", "default")
+    },
+    _CASE: {
+        **{rule: f'has the rule "{rule}": what belongs to a parameter '
+                 "whatever its case is written beside its cases"
+           for rule in ("mandatory", "default", "label")},
+        _CASES: "has cases: a case holds none",
+    },
+}
 
 
 @dataclasses.dataclass(frozen=True, slots=True)
@@ -41,27 +77,55 @@ class _Rules:
     from the metadata, which are not read again: a rule that is here was
     checked, and is applied as it was checked.
     """
-    type: type
+    ## `None` for a parameter that has cases: each case has its type
+    type: type | None
     mandatory: bool
     label: Any
-    ## The rule of its own of the parameter, see `"check"`
-    check: Callable[[str, Any, str], bool] | None
-    values: Any
-    forbidden_values: Any
-    size: int | None
-    min_size: int | None
-    max_size: int | None
+    values: Any = None
+    forbidden_values: Any = None
+    size: int | None = None
+    min_size: int | None = None
+    max_size: int | None = None
     ## The regular expression of `"regex"`
-    pattern: re.Pattern[str] | None
-    min: int | float | None
-    max: int | float | None
-    ## Type of the items of a list, `None` if any item goes
-    item_type: type | None
-    ## Rules of the parameters inside this one, by their names: those of a
-    #  dictionary, or of each of the dictionaries a list holds. `None` if
-    #  they are not described
-    params: "Mapping[str, _Rules] | None"
+    pattern: re.Pattern[str] | None = None
+    min: int | float | None = None
+    max: int | float | None = None
+    ## Rules of what a list holds, or a dictionary whose keys are free:
+    #  those of each item, or of each value. `None` if any goes
+    items: "_Rules | None" = None
+    ## Rules of the parameters inside a dictionary, by their names. `None`
+    #  if they are not described
+    params: "Mapping[str, _Rules] | None" = None
+    ## Rules of each case of a parameter that has several, by the names of
+    #  the cases and in the order they are tried in. `None` for a parameter
+    #  that has its rules directly
+    cases: "Mapping[str, _Rules] | None" = None
 
+
+
+def _is_among(value: Any, values: Any) -> bool:
+    """
+    Whether a value is one of a few, as a file tells them apart: a boolean
+    is no number, and a whole number is the decimal it stands for, down to
+    what a list or a dictionary holds. Python finds `True` equal to 1.
+    """
+    return any(_is_same(value, one) for one in values)
+
+
+def _is_same(one: Any, other: Any) -> bool:
+    if isinstance(one, bool) or isinstance(other, bool):
+        return one is other
+    if isinstance(one, (int, float)) and isinstance(other, (int, float)):
+        return one == other
+    if type(one) is not type(other):
+        return False
+    if isinstance(one, list):
+        return (len(one) == len(other)
+                and all(map(_is_same, one, other)))
+    if isinstance(one, dict):
+        return (one.keys() == other.keys()
+                and all(_is_same(one[key], other[key]) for key in one))
+    return bool(one == other)
 
 
 def _compile(metadata: Any, path: str) -> dict[str, _Rules]:
@@ -89,20 +153,25 @@ def _compile(metadata: Any, path: str) -> dict[str, _Rules]:
             raise MetadataError(
                 f"The name of a parameter is not a text: {param!r}")
         where = f"{path}.{param}" if path else param
-        compiled[param] = _compile_param(rules, where, nested=bool(path))
+        compiled[param] = _compile_param(
+            rules, where, _NESTED if path else _FIRST_LEVEL)
     return compiled
 
 
-def _compile_param(rules: Any, where: str, nested: bool) -> _Rules:
+def _compile_param(rules: Any, where: str, place: str) -> _Rules:
     """
-    Reads the rules of one parameter, and refuses: a rule the library does
-    not know, a rule whose value is not what it takes, a rule that is not
-    for the type of the parameter, and rules no value can follow together.
+    Reads the rules of one value, and refuses: a rule the library does not
+    know, a rule whose value is not what it takes, a rule that is not for
+    the type of the value or for its place, and rules no value can follow
+    together.
 
     Parameters:
-     * `rules`: the rules of the parameter, as the metadata give them
-     * `where`: the parameter, named with what holds it
-     * `nested`: whether the parameter is inside another
+     * `rules`: the rules of the value, as the metadata give them
+     * `where`: the value, named with what holds it: `window.width` for a
+       parameter inside another, `colour[]` for the items of a list,
+       `sizes{}` for the values of a dictionary whose keys are free,
+       `fill(linear)` for a case
+     * `place`: the place the value is described at, one of `_NOT_AT`
 
     Raises:
      * `MetadataError`
@@ -112,6 +181,15 @@ def _compile_param(rules: Any, where: str, nested: bool) -> _Rules:
 
     if not isinstance(rules, Mapping):
         raise MetadataError(f'The rules of "{where}" are not a dictionary')
+
+    ######## RULES THAT ARE NOT FOR THE PLACE OF THE VALUE
+    for rule, reason in _NOT_AT[place].items():
+        if rule in rules:
+            refuse(reason)
+
+    ######## CASES, IN PLACE OF A TYPE AND OF ITS RULES
+    if _CASES in rules:
+        return _compile_cases(rules, where)
 
     ######## TYPE
     if "type" not in rules:
@@ -139,17 +217,9 @@ def _compile_param(rules: Any, where: str, nested: bool) -> _Rules:
     mandatory = rules.get("mandatory", False)
     if type(mandatory) is not bool:
         refuse('has a "mandatory" that is neither True nor False')
-    if "default" in rules:
-        if nested:
-            refuse("has a default value: only a parameter of the first "
-                   "level takes one")
-        if mandatory:
-            refuse("is mandatory and has a default value, which would "
-                   "never be read")
-
-    ######## RULE OF ITS OWN
-    if "check" in rules and not callable(rules["check"]):
-        refuse('has a "check" that cannot be called')
+    if "default" in rules and mandatory:
+        refuse("is mandatory and has a default value, which would "
+               "never be read")
 
     ######## VALUES AUTHORIZED AND FORBIDDEN
     kept: dict[str, Any] = {"values": None, "forbidden_values": None}
@@ -179,7 +249,7 @@ def _compile_param(rules: Any, where: str, nested: bool) -> _Rules:
     values = kept["values"]
     forbidden_values = kept["forbidden_values"]
     if (values is not None and forbidden_values is not None
-            and any(value in forbidden_values for value in values)):
+            and any(_is_among(value, forbidden_values) for value in values)):
         refuse("has a value both authorized and forbidden")
 
     ######## SIZES
@@ -223,39 +293,83 @@ def _compile_param(rules: Any, where: str, nested: bool) -> _Rules:
     if "params" in rules:
         params = _compile(rules["params"], where)
 
-    ######## ITEMS OF A LIST
-    item_type = None
+    ######## ITEMS OF A LIST, VALUES OF A DICTIONARY WHOSE KEYS ARE FREE
+    items = None
     if "items" in rules:
+        if "params" in rules:
+            refuse('has "items" and "params": a dictionary has either '
+                   "parameters that are named or keys that are free")
         described = rules["items"]
+        held = f"{where}[]" if param_type is list else f"{where}{{}}"
         if isinstance(described, Mapping):
-            # The rules of the items of a list: dictionaries, and the rules
-            # of their parameters if they have any
-            items = f"{where}[]"
-            for rule in described:
-                if rule not in ("type", "params", _CUSTOM):
-                    raise MetadataError(
-                        f'"{items}" has the rule {rule!r}: the items of a '
-                        f'list take "type", "params" and "{_CUSTOM}" only')
-            if not isinstance(described.get(_CUSTOM, {}), Mapping):
-                raise MetadataError(
-                    f'"{items}" has a "{_CUSTOM}" that is not a dictionary')
-            if described.get("type") is not dict:
-                raise MetadataError(
-                    f'"{items}" is described by rules and is not of type '
-                    "dict: a list holds values of one simple type, or "
-                    "dictionaries")
-            item_type = dict
-            if "params" in described:
-                params = _compile(described["params"], items)
+            items = _compile_param(described, held, _ITEM)
         elif any(described is json_type for json_type in _TYPES):
-            item_type = described
+            # A type alone stands for the rules that give this type only
+            items = _compile_param({"type": described}, held, _ITEM)
         else:
             refuse('has "items" that are neither a type of JSON nor the '
-                   "rules of dictionaries")
+                   "rules of what it holds")
 
     return _Rules(
         type=param_type, mandatory=mandatory, label=rules.get("label"),
-        check=rules.get("check"), values=values,
+        values=values,
         forbidden_values=forbidden_values, size=size, min_size=min_size,
         max_size=max_size, pattern=pattern, min=minimum, max=maximum,
-        item_type=item_type, params=params)
+        items=items, params=params)
+
+
+def _compile_cases(rules: Mapping[str, Any], where: str) -> _Rules:
+    """
+    Reads the rules of a value that has cases: what belongs to the value
+    whatever its case, written beside the cases, then each case, which is
+    read as the rules of any value.
+
+    Parameters:
+     * `rules`: the rules of the value, which hold `"cases"`. The rules
+       that are not for its place were refused already
+     * `where`: the value, named with what holds it
+
+    Raises:
+     * `MetadataError`
+    """
+    def refuse(message: str) -> NoReturn:
+        raise MetadataError(f'"{where}" {message}')
+
+    ######## NOTHING BUT WHAT BELONGS TO THE VALUE WHATEVER ITS CASE
+    for rule in rules:
+        if rule == _CASES or rule in _BESIDE_CASES:
+            continue
+        if rule not in _RULE_TYPES:
+            refuse(f"has an unknown rule, {rule!r}: what the application "
+                   f'adds for itself goes in "{_CUSTOM}"')
+        refuse(f'has cases and the rule "{rule}": the type of a value and '
+               "the rules of its type are written in each of its cases")
+
+    if _CUSTOM in rules and not isinstance(rules[_CUSTOM], Mapping):
+        refuse(f'has a "{_CUSTOM}" that is not a dictionary')
+    mandatory = rules.get("mandatory", False)
+    if type(mandatory) is not bool:
+        refuse('has a "mandatory" that is neither True nor False')
+    if "default" in rules and mandatory:
+        refuse("is mandatory and has a default value, which would "
+               "never be read")
+
+    ######## THE CASES
+    described = rules[_CASES]
+    if not isinstance(described, Mapping):
+        refuse(f'has "{_CASES}" that are not a dictionary of rules, by the '
+               "names of the cases")
+    # A value is written in one way only: with one case, its rules are
+    # those of the value
+    if len(described) < 2:
+        refuse("has fewer than two cases: the rules of one case are "
+               "written as the rules of the value itself")
+    cases = {}
+    for name, case in described.items():
+        if not isinstance(name, str) or not name:
+            refuse(f"has a case whose name is not a text, or is empty: "
+                   f"{name!r}")
+        cases[name] = _compile_param(case, f"{where}({name})", _CASE)
+
+    return _Rules(type=None, mandatory=mandatory, label=rules.get("label"),
+                  cases=cases)
