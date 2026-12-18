@@ -189,6 +189,40 @@ mandatory according to the metadata. Loading this JSON file thus raises a
 `MissingMandatoryError` with message: `Parameter error: missing
 mandatory "mode" in "lists[2]"`.
 
+## Lists, free keys and cases
+
+The items of a list take the rules of their type, and so do the values of a
+dictionary whose keys are free. A parameter whose value takes several forms
+gives each form as a case:
+
+```python
+metadata = {
+    # Three whole numbers, each from 0 to 255
+    "colour": {
+        "type": list,
+        "size": 3,
+        "items": {"type": int, "min": 0, "max": 255}
+    },
+    # Any key, each with a whole number that is not negative
+    "sizes": {
+        "type": dict,
+        "items": {"type": int, "min": 0}
+    },
+    # A number of pixels, or a keyword
+    "width": {
+        "cases": {
+            "pixels": {"type": int, "min": 0},
+            "keyword": {"type": str, "values": ["auto", "fill"]}
+        },
+        "default": "auto"
+    }
+}
+```
+
+An error names the place of what is wrong: `{"colour": [0, 300, 0]}` raises
+a `ValueOutOfRangeError` with message `Value error on "colour[1]": wrong
+value ("300", expecting lower or equal to 255)`.
+
 ## Documentation
 
 The reference of the library, with the rules a parameter may be given, the
