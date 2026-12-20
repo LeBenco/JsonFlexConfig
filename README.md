@@ -55,15 +55,24 @@ decorate.
 validation, well beyond that of the tools shipped with Python, such as `json` or
 `ConfigParser`: types, bounds, sizes, regular expressions, authorized values,
 parameters nested to any depth or taking several forms. It is limited to the
-JSON format and to these standard rules, but needs nothing more to be robust: it
-refuses parameters that are not declared, keeps types strict, and reports the
-errors of all parameters at once. It also manages changes: every new value is
-checked, changes can be discarded, and the file is left intact if saving fails.
+JSON format and to these standard rules, but needs nothing more to be robust:
+types are strict, changes can be discarded, and the file is left intact if
+saving fails.
 
-Simple cases, though, stay simple, and
-[progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/)
-takes care of the others: you only meet a rule when you need it, and the
-complexity of use stays proportional to the complexity of the goal.
+Simple cases, though, stay simple. What you write follows
+[progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/):
+you only meet a rule when you need it, and the complexity of use stays
+proportional to the complexity of the goal. What you run
+[fails fast](https://martinfowler.com/ieeeSoftware/failFast.pdf): contradictory
+rules are refused when they are declared, a wrong file when it is loaded, and a
+wrong value when it is set. With the quick start above, loading
+`{"langage": "fr", "columns": 40}` does not silently fall back on the default
+language, and tells both errors at once:
+
+```
+Parameter error: unknown name "langage"
+Value error on "columns": wrong value ("40", expecting lower or equal to 12)
+```
 
 *JsonFlexConfig* is thus a practical choice for many applications, with a concise
 and highly readable declaration of the rules within a single Python dictionary,
