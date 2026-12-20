@@ -26,7 +26,7 @@ class JsonFlexConfig:
     """
     # Description
 
-    _JsonFlexConfig_ allows for the management of configurations based on
+    *JsonFlexConfig* allows for the management of configurations based on
     metadata describing all the parameters to be used. The configuration data
     is stored in a JSON file as a set of key/value pairs associating the name
     of each parameter with its value. Once loaded (and if the configuration
@@ -37,14 +37,14 @@ class JsonFlexConfig:
     rules can be nested within parameters, enabling a sophisticated file
     structure.
 
-    Compared with libraries such as Pydantic, _JsonFlexConfig_ handles JSON
+    Compared with libraries such as Pydantic, *JsonFlexConfig* handles JSON
     only, and keeps to rules declared in a single, readable Python dictionary:
     no class to write, no file in another format, no dependency.
 
 
     # General usage
 
-    To use _JsonFlexConfig_, four steps must be applied:
+    To use *JsonFlexConfig*, four steps must be applied:
 
     1. Create Validation Rules<br>
        Define a metadata dictionary that outlines the validation rules. This
