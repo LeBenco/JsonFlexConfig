@@ -7,6 +7,9 @@ configuration and their rules are declared in one Python dictionary, the
 configuration is read from a JSON file and checked against them, and its
 values can be read, changed and saved.
 
+**[Read the documentation](https://lebenco.github.io/JsonFlexConfig/json_flex_config.html)**:
+every rule, method and error.
+
 ## Installation
 
 ```
