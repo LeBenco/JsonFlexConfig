@@ -1,5 +1,5 @@
-# Makes the reference of the library from its docstrings, with pdoc, and
-# publishes it on GitHub Pages each time the main branch changes.
+# Makes the documentation of the library, from its README and its docstrings,
+# and publishes it on GitHub Pages each time the main branch changes.
 name: Documentation
 
 on:
@@ -24,7 +24,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install . pdoc
-      - run: pdoc json_flex_config --output-directory site
+      - run: python docs/make_docs.py site
       - uses: actions/upload-pages-artifact@v5
         with:
           path: site

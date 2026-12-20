@@ -1,0 +1,19 @@
+{# The home page of the documentation: the README, in place of the redirection pdoc makes #}
+{% extends "frame.html.jinja2" %}
+{% block title %}JsonFlexConfig: JSON config files in Python, read, checked and saved{% endblock %}
+{% block head %}
+    <meta name="description" content="{{ description }}">
+    <link rel="canonical" href="{{ site }}">
+{% endblock %}
+{% block nav %}
+    <a class="pdoc-button" href="json_flex_config.html">Reference</a>
+    <h2>Contents</h2>
+    {{ readme.toc_html | safe }}
+{% endblock %}
+{% block content %}
+    <main class="pdoc">
+        <section class="module-info">
+            <div class="docstring">{{ readme | safe }}</div>
+        </section>
+    </main>
+{% endblock %}
