@@ -32,6 +32,66 @@ else:
     config.save()
 ```
 
+Nothing is written to the file until `save` is called.
+
+## Why JsonFlexConfig
+
+More advanced configuration management libraries such as
+[Pydantic Settings](https://pydantic.dev/docs/validation/latest/concepts/pydantic_settings/)
+or [Hydra](https://hydra.cc/) excel in supporting features like custom
+validators or a variety of sources, which can be particularly useful in complex
+scenarios. But the user often has to deal with a complexity that the tool should
+have taken on, which goes against
+[Tesler's law](https://lawsofux.com/teslers-law/). For example, even common
+checks, such as bounds or regular expressions, may have to be implemented by the
+user, and so may undoing changes or saving them without any risk for the file.
+Simple cases have a cost too: checking a single parameter from a flat file may
+take a class and a method to override, or a class to register and a function to
+decorate.
+
+_JsonFlexConfig_ takes another path. It offers a sophisticated level of
+validation, well beyond that of the tools shipped with Python, such as `json` or
+`ConfigParser`: types, bounds, sizes, regular expressions, authorized values,
+parameters nested to any depth or taking several forms. It is limited to the
+JSON format and to these standard rules, but needs nothing more to be robust: it
+refuses parameters that are not declared, keeps types strict, and reports the
+errors of all parameters at once. It also manages changes: every new value is
+checked, changes can be discarded, and the file is left intact if saving fails.
+
+Simple cases, though, stay simple, and
+[progressive disclosure](https://www.nngroup.com/articles/progressive-disclosure/)
+takes care of the others: you only meet a rule when you need it, and the
+complexity of use stays proportional to the complexity of the goal.
+
+_JsonFlexConfig_ is thus a practical choice for many applications, with a concise
+and highly readable declaration of the rules within a single Python dictionary,
+no dependency, and no file in (yet) another format. In practice, a type is
+enough to start:
+
+```python
+"columns": {"type": int}
+```
+
+Bounds and a default value are added beside it:
+
+```python
+"columns": {"type": int, "min": 1, "max": 12, "default": 6}
+```
+
+And if the parameter must also accept a keyword, it takes two forms:
+
+```python
+"columns": {
+    "cases": {
+        "count": {"type": int, "min": 1, "max": 12},
+        "keyword": {"type": str, "values": ["auto"]}
+    },
+    "default": "auto"
+}
+```
+
+However complex one parameter becomes, the others stay as simple as they were.
+
 ## A longer example
 
 Here is an example that creates metadata, loads a configuration file using
@@ -71,7 +131,7 @@ metadata = {
     },
     'ui_language': {
         "type": str,
-        "label": "Interface language",
+        "label": "Application language",
         "default": "en",
         "values":["en", "fr"],
         "custom": {"ui": "Select"} # read by the application only
@@ -222,6 +282,23 @@ metadata = {
 An error names the place of what is wrong: `{"colour": [0, 300, 0]}` raises
 a `ValueOutOfRangeError` with message `Value error on "colour[1]": wrong
 value ("300", expecting lower or equal to 255)`.
+
+## Rules at a glance
+
+| For | Rules |
+|---|---|
+| Every parameter | `type` or `cases`, `mandatory`, `default`, `values`, `forbidden_values`, `label`, `custom` |
+| Numbers | `min`, `max` |
+| Strings | `size`, `min_size`, `max_size`, `regex` |
+| Lists | `size`, `min_size`, `max_size`, `items` |
+| Dictionaries | `params` (named keys) or `items` (free keys) |
+
+Parameters can be nested to any depth. The rules themselves are checked when
+the object is built: a misspelt rule is refused, not ignored.
+
+`"custom"` holds what the application adds for itself, and the library does not
+read it. It can specify a widget type and its attributes, for example, in order
+to automate the creation of the corresponding widget.
 
 ## Documentation
 
