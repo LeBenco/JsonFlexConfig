@@ -1,5 +1,7 @@
 # JsonFlexConfig
 
+[![Tests](https://github.com/LeBenco/JsonFlexConfig/actions/workflows/tests.yml/badge.svg)](https://github.com/LeBenco/JsonFlexConfig/actions/workflows/tests.yml)
+
 A user-friendly JSON configuration manager for Python: the parameters of a
 configuration and their rules are declared in one Python dictionary, the
 configuration is read from a JSON file and checked against them, and its
@@ -49,7 +51,7 @@ Simple cases have a cost too: checking a single parameter from a flat file may
 take a class and a method to override, or a class to register and a function to
 decorate.
 
-_JsonFlexConfig_ takes another path. It offers a sophisticated level of
+*JsonFlexConfig* takes another path. It offers a sophisticated level of
 validation, well beyond that of the tools shipped with Python, such as `json` or
 `ConfigParser`: types, bounds, sizes, regular expressions, authorized values,
 parameters nested to any depth or taking several forms. It is limited to the
@@ -63,7 +65,7 @@ Simple cases, though, stay simple, and
 takes care of the others: you only meet a rule when you need it, and the
 complexity of use stays proportional to the complexity of the goal.
 
-_JsonFlexConfig_ is thus a practical choice for many applications, with a concise
+*JsonFlexConfig* is thus a practical choice for many applications, with a concise
 and highly readable declaration of the rules within a single Python dictionary,
 no dependency, and no file in (yet) another format. In practice, a type is
 enough to start:
@@ -304,7 +306,7 @@ to automate the creation of the corresponding widget.
 
 The reference of the library, with the rules a parameter may be given, the
 methods of a configuration and its exceptions, is at
-<https://lebenco.github.io/JsonFlexConfig/>. It is made from the docstrings
+<https://lebenco.github.io/JsonFlexConfig/json_flex_config.html>. It is made from the docstrings
 of the code: `help(json_flex_config.JsonFlexConfig)` shows the same.
 
 ## License
