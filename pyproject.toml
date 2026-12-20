@@ -1,20 +1,23 @@
 [project]
 name = "json-flex-config"
-version = "2.0.0"
-description = "A user-friendly JSON configuration manager with flexible rules validation and read/write access."
+version = "2.0.1"
+description = "Read, check, change and safely save JSON config files, with rules declared in one dictionary. No dependency."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [{ name = "LeBenco" }]
-keywords = ["json", "configuration", "settings", "validation"]
+keywords = ["json", "config", "config-file", "configuration", "settings", "preferences", "validation"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
-    "Topic :: Software Development :: Libraries",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: File Formats :: JSON",
+    "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
 dependencies = []
