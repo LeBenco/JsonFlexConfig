@@ -153,13 +153,13 @@ metadata = {
             "back": {
                 "type": dict,
                 "params": {
-                    "regular": {
+                    "window": {
                         "type": list,
                         "size": 3,
                         "items": int,
                         "mandatory": True
                     },
-                    "transparent": {
+                    "overlay": {
                         "type": list,
                         "size": 4,
                         "items": int
@@ -189,8 +189,8 @@ This code loads JSON files that can declare four parameters:
    file, requesting for `"ui_language"` returns `"en"`.
  * `"colors"`: an optional dictionary that contains one key, `"back"`,
    itself a dictionary that contains the following key/value pairs:
-     * `"regular"`: a mandatory list of three `int`
-     * `"transparent"`: an optional list of four `int`
+     * `"window"`: a mandatory list of three `int`
+     * `"overlay"`: an optional list of four `int`
 
 Applying this code to a file `config.json` that holds:
 ```json
@@ -215,7 +215,7 @@ Applying this code to a file `config.json` that holds:
     ],
     "colors" :{
         "back": {
-            "regular": [255, 255, 255]
+            "window": [255, 255, 255]
         }
     }
 }
@@ -249,7 +249,7 @@ and sets the parameter `ui_language` to `"fr"`: the file is changed when
     ],
     "colors" :{
         "back": {
-            "regular": [255, 255, 255]
+            "window": [255, 255, 255]
         }
     }
 }
