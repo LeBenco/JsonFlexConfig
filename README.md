@@ -59,7 +59,7 @@ Simple cases have a cost too: checking a single parameter from a flat file may
 take a class and a method to override, or a class to register and a function to
 decorate.
 
-*JsonFlexConfig* takes another path. It offers a sophisticated level of
+*JsonFlexConfig* offers a sophisticated level of
 validation, well beyond that of the tools shipped with Python, such as `json` or
 `ConfigParser`: types, bounds, sizes, regular expressions, authorized values,
 parameters nested to any depth or taking several forms. It is limited to the
