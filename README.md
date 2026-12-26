@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/LeBenco/JsonFlexConfig/main/docs/logo-dark.svg">
+    <img width="200" alt="JsonFlexConfig" src="https://raw.githubusercontent.com/LeBenco/JsonFlexConfig/main/docs/logo.svg">
+  </picture>
+</p>
+
 # JsonFlexConfig
 
 [![Tests](https://github.com/LeBenco/JsonFlexConfig/actions/workflows/tests.yml/badge.svg)](https://github.com/LeBenco/JsonFlexConfig/actions/workflows/tests.yml)
