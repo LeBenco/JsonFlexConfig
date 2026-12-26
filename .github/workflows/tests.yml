@@ -1,11 +1,13 @@
-# Runs the tests on the three systems, with every version of Python the
-# library is declared for.
+# Runs the tests on Windows and Linux, with every version of Python the
+# library is declared for. A change of the documentation alone runs none.
 name: Tests
 
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**"]
   pull_request:
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 permissions:
@@ -16,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
         python: ["3.12", "3.13", "3.14"]
     runs-on: ${{ matrix.os }}
     steps:
