@@ -330,7 +330,7 @@ class JsonFlexConfig:
 
         Raises:
          * `MetadataError` if the metadata could not be applied as they
-           read: see « Common rules » in the documentation of the class.
+           read: see « Rules » in the documentation of the class.
         """
         self._metadata = metadata
         ## The rules of the parameters, by their names: what the metadata
