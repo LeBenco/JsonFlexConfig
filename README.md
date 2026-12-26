@@ -7,6 +7,11 @@ configuration and their rules are declared in one Python dictionary, the
 configuration is read from a JSON file and checked against them, and its
 values can be read, changed and saved.
 
+It sits at the sweet spot between the tools shipped with Python, such as `json`
+or `ConfigParser`, and advanced libraries, such as Pydantic Settings or Hydra:
+more validation than the former, simpler to use than the latter, and no
+dependency.
+
 **[Read the documentation](https://lebenco.github.io/JsonFlexConfig/json_flex_config.html)**:
 every rule, method and error.
 
