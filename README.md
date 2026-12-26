@@ -106,6 +106,39 @@ And if the parameter must also accept a keyword, it takes two forms:
 
 However complex one parameter becomes, the others stay as simple as they were.
 
+## Reading, changing and saving
+
+On the first launch there is no file yet: start from an empty configuration,
+where every parameter has its default value.
+
+```python
+try:
+    config.load_file("settings.json")
+except FileNotFoundError:
+    config.load_config({})
+except ConfigError as error:
+    for one in error.errors:
+        print(one.param, one.context, one)
+```
+
+If some parameters are mandatory, give their values in place of `{}`: an empty
+configuration is refused.
+
+Each error tells the parameter it is about (`param`) and what holds it
+(`context`, `"lists[2]"` for example), so that an application can show it in
+the right place.
+
+```python
+config.set_value("columns", 4)  # checked at once, kept in memory
+config.discard_changes()        # back to the values last loaded or saved
+config.unset_value("columns")   # back to the default, left out of the file
+config.save("settings.json")
+```
+
+`get_value` returns a copy: only `set_value` changes the configuration, and it
+always checks the value. `save` writes a new file beside the old one, then puts
+it in its place: the old file stays whole if writing fails.
+
 ## A longer example
 
 Here is an example that creates metadata, loads a configuration file using
@@ -230,36 +263,16 @@ displays:
 ```
 
 and sets the parameter `ui_language` to `"fr"`: the file is changed when
-`save` is called. But with this JSON file, it doesn't work:
+`save` is called. But the file is refused if the third item of `lists` is
+written without its `mode`:
 ```json
 {
-    "database_path": "./db",
-    "lists": [
-        {
-            "name": "All", 
-            "query": "select *",
-            "mode": "smart"
-        },
-        {
-            "name": "SF, Fantasy",
-            "query": "select * where genre='125'",
-            "mode": "smart"
-        },
-        {
-            "name": "MCU",
-            "query": "1542"
-        }
-    ],
-    "colors" :{
-        "back": {
-            "window": [255, 255, 255]
-        }
-    }
+    "name": "MCU",
+    "query": "1542"
 }
 ```
 
-Because the third item of `lists` misses the parameter `mode` which is
-mandatory according to the metadata. Loading this JSON file thus raises a
+According to the metadata, `mode` is mandatory: loading the file raises a
 `MissingMandatoryError` with message: `Parameter error: missing
 mandatory "mode" in "lists[2]"`.
 
@@ -309,6 +322,10 @@ value ("300", expecting lower or equal to 255)`.
 
 Parameters can be nested to any depth. The rules themselves are checked when
 the object is built: a misspelt rule is refused, not ignored.
+
+`"values"` can also be a dictionary: its keys are the authorized values, and
+what each is mapped to is left to the application, such as the name to display
+for it.
 
 `"custom"` holds what the application adds for itself, and the library does not
 read it. It can specify a widget type and its attributes, for example, in order
